@@ -53,9 +53,11 @@ class WeeklyReport extends Page implements HasTable
             ->paginated(false);
     }
 
-    public function getTableRecordKey(): string
+    public function getTableRecordKey($record): string
     {
-        return 'row_key';
+        $date = (string) ($record->week_start ?? '');
+        $stage = (string) ($record->unified_stage ?? '');
+        return $date . '|' . $stage;
     }
 }
 
