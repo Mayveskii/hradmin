@@ -55,6 +55,23 @@ class DailyReport extends Page implements HasTable
 
     public function getTableRecordKey($record): string
     {
+        if ($record === null) {
+            return 'null|' . (string) microtime(true);
+        }
+        if (is_array($record)) {
+            $rowKey = $record['row_key'] ?? null;
+            if ($rowKey !== null) {
+                return (string) $rowKey;
+            }
+            $date = (string) ($record['report_date'] ?? '');
+            $stage = (string) ($record['unified_stage'] ?? '');
+            return $date . '|' . $stage;
+        }
+        // Model / object
+        $rowKey = $record->row_key ?? null;
+        if ($rowKey !== null) {
+            return (string) $rowKey;
+        }
         $date = (string) ($record->report_date ?? '');
         $stage = (string) ($record->unified_stage ?? '');
         return $date . '|' . $stage;

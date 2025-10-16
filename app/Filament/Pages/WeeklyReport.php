@@ -55,6 +55,22 @@ class WeeklyReport extends Page implements HasTable
 
     public function getTableRecordKey($record): string
     {
+        if ($record === null) {
+            return 'null|' . (string) microtime(true);
+        }
+        if (is_array($record)) {
+            $rowKey = $record['row_key'] ?? null;
+            if ($rowKey !== null) {
+                return (string) $rowKey;
+            }
+            $date = (string) ($record['week_start'] ?? '');
+            $stage = (string) ($record['unified_stage'] ?? '');
+            return $date . '|' . $stage;
+        }
+        $rowKey = $record->row_key ?? null;
+        if ($rowKey !== null) {
+            return (string) $rowKey;
+        }
         $date = (string) ($record->week_start ?? '');
         $stage = (string) ($record->unified_stage ?? '');
         return $date . '|' . $stage;
