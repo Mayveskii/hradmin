@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'bitrix24' => [
+        'base_url' => env('B24_BASE_URL', ''),
+        'token' => env('B24_TOKEN', ''),
+    ],
+
 ];

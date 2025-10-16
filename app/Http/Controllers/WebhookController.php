@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response as BaseResponse;
+use App\Jobs\ProcessBitrixWebhook;
 
 class WebhookController extends Controller
 {
@@ -19,7 +20,7 @@ class WebhookController extends Controller
             'payload' => $payload,
         ]);
 
-        // TODO: dispatch job to persist raw payload and process.
+        ProcessBitrixWebhook::dispatch($payload)->onQueue('etl');
 
         return response()->noContent(BaseResponse::HTTP_ACCEPTED);
     }
