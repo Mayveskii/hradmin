@@ -31,6 +31,7 @@ class DailyReport extends Page implements HasTable
     {
         return $table
             ->query(fn () => DailyMetric::query()
+                ->selectRaw("report_date, unified_stage, cnt, (report_date::text || '|' || coalesce(unified_stage,'') ) as row_key")
                 ->when($this->reportDate, fn ($q) => $q->whereDate('report_date', $this->reportDate)))
             ->columns([
                 TextColumn::make('report_date')->date('Y-m-d')->label('Дата'),
