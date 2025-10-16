@@ -11,7 +11,15 @@ class WeeklyMetric extends Model
     public $incrementing = false;
     protected $primaryKey = 'row_key';
     protected $keyType = 'string';
+    protected $appends = ['row_key'];
     protected $guarded = [];
+
+    public function getRowKeyAttribute(): string
+    {
+        $date = (string) ($this->attributes['week_start'] ?? '');
+        $stage = (string) ($this->attributes['unified_stage'] ?? '');
+        return $date . '|' . $stage;
+    }
 }
 
 

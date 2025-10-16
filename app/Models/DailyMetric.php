@@ -11,7 +11,15 @@ class DailyMetric extends Model
     public $incrementing = false;
     protected $primaryKey = 'row_key';
     protected $keyType = 'string';
+    protected $appends = ['row_key'];
     protected $guarded = [];
+
+    public function getRowKeyAttribute(): string
+    {
+        $date = (string) ($this->attributes['report_date'] ?? '');
+        $stage = (string) ($this->attributes['unified_stage'] ?? '');
+        return $date . '|' . $stage;
+    }
 }
 
 
