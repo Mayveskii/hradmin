@@ -6,18 +6,19 @@ use Illuminate\Support\Facades\Http;
 
 class Bitrix24Client
 {
-    public function __construct(
-        private readonly string $baseUrl = '',
-        private readonly string $token = '',
-    ) {
-        $this->baseUrl = $this->baseUrl ?: config('services.bitrix24.base_url', env('B24_BASE_URL', ''));
-        $this->token = $this->token ?: config('services.bitrix24.token', env('B24_TOKEN', ''));
+    private string $baseUrl;
+    private string $token;
+
+    public function __construct(?string $baseUrl = null, ?string $token = null)
+    {
+        $this->baseUrl = rtrim($baseUrl ?? config('services.bitrix24.base_url', env('B24_BASE_URL', '')), '/') . '/';
+        $this->token = (string) ($token ?? config('services.bitrix24.token', env('B24_TOKEN', '')));
     }
 
     public function get(string $method, array $params = []): array
     {
-        $url = rtrim($this->baseUrl, '/') . '/' . ltrim($method, '/');
-        $query = array_merge(['auth' => $this->token], $params);
+        $url = $this->baseUrl . ltrim($method, '/');
+        $query = $this->token !== '' ? array_merge(['auth' => $this->token], $params) : $params;
 
         $resp = Http::retry(3, 200)->get($url, $query)->throw();
         return $resp->json() ?? [];
