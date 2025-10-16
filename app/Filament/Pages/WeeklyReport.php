@@ -52,6 +52,11 @@ class WeeklyReport extends Page implements HasTable
             ->defaultSort('week_start')
             ->paginated(false);
     }
+
+    public function getTableRecordKey(): string
+    {
+        return 'row_key';
+    }
 }
 
 
