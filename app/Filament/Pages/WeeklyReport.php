@@ -47,6 +47,7 @@ class WeeklyReport extends Page implements HasTable
                         }
                     }),
             ])
+            ->defaultSort('week_start')
             ->paginated(false);
     }
 }

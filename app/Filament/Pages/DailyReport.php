@@ -47,6 +47,7 @@ class DailyReport extends Page implements HasTable
                         }
                     }),
             ])
+            ->defaultSort('report_date')
             ->paginated(false);
     }
 }
