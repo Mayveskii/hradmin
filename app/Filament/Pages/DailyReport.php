@@ -23,7 +23,8 @@ class DailyReport extends Page implements HasTable
 
     public function mount(): void
     {
-        $this->reportDate = now()->toDateString();
+        $latest = DailyMetric::max('report_date');
+        $this->reportDate = $latest ? \Illuminate\Support\Carbon::parse($latest)->toDateString() : now()->toDateString();
     }
 
     public function table(Table $table): Table
@@ -39,7 +40,7 @@ class DailyReport extends Page implements HasTable
             ->filters([
                 Tables\Filters\Filter::make('date')
                     ->form([
-                        DatePicker::make('reportDate')->label('Дата')->default(now()),
+                        DatePicker::make('reportDate')->label('Дата')->default(fn () => $this->reportDate),
                     ])
                     ->query(function ($query, array $data) {
                         if (!empty($data['reportDate'])) {

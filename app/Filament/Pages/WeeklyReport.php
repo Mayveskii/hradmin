@@ -23,7 +23,8 @@ class WeeklyReport extends Page implements HasTable
 
     public function mount(): void
     {
-        $this->weekStart = now()->startOfWeek()->toDateString();
+        $latest = WeeklyMetric::max('week_start');
+        $this->weekStart = $latest ? \Illuminate\Support\Carbon::parse($latest)->startOfWeek()->toDateString() : now()->startOfWeek()->toDateString();
     }
 
     public function table(Table $table): Table
@@ -39,7 +40,7 @@ class WeeklyReport extends Page implements HasTable
             ->filters([
                 Tables\Filters\Filter::make('week')
                     ->form([
-                        DatePicker::make('weekStart')->label('Неделя (дата начала)')->default(now()->startOfWeek()),
+                        DatePicker::make('weekStart')->label('Неделя (дата начала)')->default(fn () => $this->weekStart),
                     ])
                     ->query(function ($query, array $data) {
                         if (!empty($data['weekStart'])) {
