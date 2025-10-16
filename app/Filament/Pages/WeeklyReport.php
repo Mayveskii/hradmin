@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Filament\Pages;
+
+use App\Models\WeeklyMetric;
+use Filament\Forms\Components\DatePicker;
+use Filament\Pages\Page;
+use Filament\Tables;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Table;
+
+class WeeklyReport extends Page implements HasTable
+{
+    protected static ?string $navigationIcon = 'heroicon-o-chart-bar';
+    protected static ?string $navigationLabel = 'Еженедельный отчёт';
+    protected static ?string $title = 'Еженедельный отчёт';
+    protected static string $view = 'filament.pages.empty';
+
+    public ?string $weekStart = null;
+
+    public function mount(): void
+    {
+        $this->weekStart = now()->startOfWeek()->toDateString();
+    }
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(fn () => WeeklyMetric::query()
+                ->when($this->weekStart, fn ($q) => $q->whereDate('week_start', $this->weekStart)))
+            ->columns([
+                TextColumn::make('week_start')->date('Y-m-d')->label('Неделя'),
+                TextColumn::make('unified_stage')->label('Этап'),
+                TextColumn::make('cnt')->numeric()->label('Кол-во'),
+            ])
+            ->filters([
+                Tables\Filters\Filter::make('week')
+                    ->form([
+                        DatePicker::make('weekStart')->label('Неделя (дата начала)')->default(now()->startOfWeek()),
+                    ])
+                    ->query(function ($query, array $data) {
+                        if (!empty($data['weekStart'])) {
+                            $query->whereDate('week_start', $data['weekStart']);
+                        }
+                    }),
+            ])
+            ->paginated(false);
+    }
+}
+
+
