@@ -36,12 +36,11 @@ class Bitrix24Client
 
     public function listStageHistory(int $dealId, int $start = 0): array
     {
-        // entityTypeId=2 (deals) per Bitrix API; keep OWNER_* for compat.
+        // entityTypeId=2 (deals) per Bitrix API; фильтр только по OWNER_ID.
         return $this->get('crm.stagehistory.list.json', [
             'entityTypeId' => 2,
             'filter' => [
                 'OWNER_ID' => $dealId,
-                'OWNER_TYPE_ID' => 2,
             ],
             'start' => $start,
         ]);
