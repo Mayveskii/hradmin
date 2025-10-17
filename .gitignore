@@ -22,3 +22,8 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# CSV exports and temp files
+*.csv
+/tmp/
+/exports/
