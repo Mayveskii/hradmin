@@ -75,6 +75,31 @@ class DailyReport extends Page
             }
         }
 
+        // Если по выбранной дате пусто — повторим без даты (текущие сделки), чтобы не показывать пустой экран
+        if (empty($counts)) {
+            $fallbackFilter = [];
+            if ($this->categoryId !== null && $this->categoryId !== '') {
+                $fallbackFilter['CATEGORY_ID'] = (int) $this->categoryId;
+            }
+            if ($this->responsibleId !== null && $this->responsibleId !== '') {
+                $fallbackFilter['ASSIGNED_BY_ID'] = (int) $this->responsibleId;
+            }
+            foreach ($client->listAllDeals($fallbackFilter) as $page) {
+                if (isset($page['error'])) {
+                    break;
+                }
+                $result = $page['result'] ?? [];
+                if (is_array($result) && isset($result['items'])) {
+                    $result = $result['items'];
+                }
+                foreach ($result as $deal) {
+                    $stage = (string) ($deal['STAGE_ID'] ?? '');
+                    if ($stage === '') continue;
+                    $counts[$stage] = ($counts[$stage] ?? 0) + 1;
+                }
+            }
+        }
+
         $rows = [];
         foreach ($counts as $stage => $cnt) {
             $rows[] = [
