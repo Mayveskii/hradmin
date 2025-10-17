@@ -345,11 +345,11 @@
                                 ✉️ Email
                             </button>
                             <button @click="window.open(currentDeal.bitrix_url, '_blank')"
-                                    class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center justify-center gap-2">
+                                    class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center justify-center gap-2">
                                 🔗 Bitrix24
                             </button>
                             <button @click="copyDealInfo(currentDeal)"
-                                    class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center justify-center gap-2">
+                                    class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center justify-center gap-2">
                                 📋 Копировать
                             </button>
                         </div>
@@ -361,16 +361,16 @@
                     <button @click="prevDeal()" 
                             :disabled="currentDealIndex === 0"
                             :class="currentDealIndex === 0 ? 'opacity-50 cursor-not-allowed' : ''"
-                            class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
+                            class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
                         ← Предыдущая (L)
                     </button>
-                    <span class="text-sm text-gray-500 dark:text-gray-400">
+                    <span class="text-sm text-gray-600 dark:text-gray-300">
                         Используйте N / L для навигации
                     </span>
                     <button @click="nextDeal()" 
                             :disabled="currentDealIndex === deals.length - 1"
                             :class="currentDealIndex === deals.length - 1 ? 'opacity-50 cursor-not-allowed' : ''"
-                            class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
+                            class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
                         Следующая (N) →
                     </button>
                 </div>
