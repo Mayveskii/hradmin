@@ -1,79 +1,94 @@
 <x-filament-panels::page
     x-data="{
         showModal: false,
-        showFilters: false,
+        showFilters: @entangle('showFilters'),
         showHelp: false,
+        showShortcuts: false,
         deals: [],
-        currentIndex: 0,
-        modalStage: '',
-        sortColumn: null,
-        sortDirection: 'asc',
-        get currentDeal() {
-            return this.deals[this.currentIndex] || null;
+        stageName: '',
+        currentDealIndex: 0,
+        activeTab: 'info',
+        
+        openStage(stageLabel) {
+            $wire.openStage(stageLabel).then(data => {
+                this.deals = data.deals;
+                this.stageName = data.stageName;
+                this.currentDealIndex = 0;
+                this.showModal = true;
+                this.activeTab = 'info';
+            });
         },
+        
         nextDeal() {
-            if (this.currentIndex < this.deals.length - 1) {
-                this.currentIndex++;
-                this.$nextTick(() => this.scrollToActiveDeal());
+            if (this.currentDealIndex < this.deals.length - 1) {
+                this.currentDealIndex++;
             }
         },
+        
         prevDeal() {
-            if (this.currentIndex > 0) {
-                this.currentIndex--;
-                this.$nextTick(() => this.scrollToActiveDeal());
+            if (this.currentDealIndex > 0) {
+                this.currentDealIndex--;
             }
         },
-        scrollToActiveDeal() {
-            const el = this.$refs.dealsList?.querySelector('.deal-active');
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        
+        get currentDeal() {
+            return this.deals[this.currentDealIndex] || {};
         },
-        handleKeydown(e) {
-            if (e.key === 'Escape' || e.key === 'q') {
-                if (this.showModal) this.showModal = false;
-                else if (this.showFilters) this.showFilters = false;
-                else if (this.showHelp) this.showHelp = false;
-            }
-            if (this.showModal) {
-                if (e.key === 'n' || e.key === 'N') {
-                    e.preventDefault();
-                    this.nextDeal();
-                }
-                if (e.key === 'l' || e.key === 'L') {
-                    e.preventDefault();
-                    this.prevDeal();
-                }
-            }
-            if (!this.showModal && !this.showHelp) {
-                if (e.key === 'f' || e.key === 'F') {
-                    e.preventDefault();
-                    this.showFilters = !this.showFilters;
-                }
-                if (e.key === 'e' || e.key === 'E') {
-                    e.preventDefault();
-                    $wire.call('getHeaderActions')[0].action();
-                }
-                if (e.key === '?') {
-                    e.preventDefault();
-                    this.showHelp = true;
-                }
-            }
+        
+        copyDealInfo(deal) {
+            const info = `ID: ${deal.id}\nНазвание: ${deal.title}\nТелефон: ${deal.phone}\nEmail: ${deal.email}\nОтветственный: ${deal.responsible}\nИсточник: ${deal.source}`;
+            navigator.clipboard.writeText(info).then(() => {
+                alert('Информация скопирована в буфер обмена!');
+            });
         }
     }"
-    @keydown.window="handleKeydown($event)"
+    @keydown.window.escape="showModal = false; showFilters = false; showShortcuts = false"
+    @keydown.window.n.prevent="showModal && nextDeal()"
+    @keydown.window.l.prevent="showModal && prevDeal()"
+    @keydown.window.f.prevent="showFilters = !showFilters"
+    @keydown.window.e.prevent="$wire.exportExcel()"
+    @keydown.window.shift./.prevent="showShortcuts = !showShortcuts"
 >
     {{-- Фильтры (Desktop) --}}
     <div class="mb-4 hidden lg:block">
         <x-filament::card>
             <div class="grid grid-cols-3 gap-4">
                 <div>
-                    {{ $this->getFormSchema()[0] ?? '' }}
+                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Начало недели</label>
+                    <input type="date" 
+                           wire:model.live="weekStart"
+                           class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white" />
                 </div>
+                
                 <div>
-                    {{ $this->getFormSchema()[1] ?? '' }}
+                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Воронка</label>
+                    <select wire:model.live="categoryId" 
+                            class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                        <option value="">Все</option>
+                        <option value="0">Общая</option>
+                        <option value="1">Категория 1</option>
+                        <option value="3">Категория 3</option>
+                        <option value="5">Категория 5</option>
+                        <option value="7">Категория 7</option>
+                    </select>
                 </div>
+                
                 <div>
-                    {{ $this->getFormSchema()[2] ?? '' }}
+                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Ответственный</label>
+                    <select wire:model.live="responsibleId" 
+                            class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                        <option value="">Все</option>
+                        @foreach($this->getUserOptions() as $id => $name)
+                            <option value="{{ $id }}">{{ $name }}</option>
+                        @endforeach
+                    </select>
                 </div>
+            </div>
+            <div class="mt-4">
+                <button wire:click="resetFilters" 
+                        class="text-sm text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200">
+                    ↻ Сбросить фильтры
+                </button>
             </div>
         </x-filament::card>
     </div>
@@ -82,7 +97,6 @@
     <div class="mb-4 lg:hidden">
         <button @click="showFilters = true" class="fi-btn fi-btn-size-md fi-color-gray w-full">
             <span class="fi-btn-label">Фильтры</span>
-            <svg class="fi-btn-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg>
         </button>
     </div>
 
@@ -106,9 +120,42 @@
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                     </button>
                 </div>
-                {{ $this->getFormSchema()[0] ?? '' }}
-                {{ $this->getFormSchema()[1] ?? '' }}
-                {{ $this->getFormSchema()[2] ?? '' }}
+                
+                <div>
+                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Начало недели</label>
+                    <input type="date" 
+                           wire:model.live="weekStart"
+                           class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white" />
+                </div>
+                
+                <div>
+                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Воронка</label>
+                    <select wire:model.live="categoryId" 
+                            class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                        <option value="">Все</option>
+                        <option value="0">Общая</option>
+                        <option value="1">Категория 1</option>
+                        <option value="3">Категория 3</option>
+                        <option value="5">Категория 5</option>
+                        <option value="7">Категория 7</option>
+                    </select>
+                </div>
+                
+                <div>
+                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Ответственный</label>
+                    <select wire:model.live="responsibleId" 
+                            class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white">
+                        <option value="">Все</option>
+                        @foreach($this->getUserOptions() as $id => $name)
+                            <option value="{{ $id }}">{{ $name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                
+                <button wire:click="resetFilters" 
+                        class="w-full text-sm text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200 p-2 border border-gray-300 dark:border-gray-600 rounded-lg">
+                    ↻ Сбросить фильтры
+                </button>
             </div>
         </div>
     </div>
@@ -119,7 +166,7 @@
             <table class="fi-ta-table w-full table-auto text-base md:text-sm text-gray-900 dark:text-gray-100 divide-y divide-gray-200 dark:divide-white/10">
                 <thead class="fi-ta-header bg-gray-100 dark:bg-gray-900">
                     <tr class="fi-ta-header-row">
-                        <th class="fi-ta-header-cell px-6 py-4 text-left font-semibold text-gray-900 dark:text-white">Дата</th>
+                        <th class="fi-ta-header-cell px-6 py-4 text-left font-semibold text-gray-900 dark:text-white">Неделя</th>
                         <th class="fi-ta-header-cell px-6 py-4 text-left font-semibold text-gray-900 dark:text-white">Этап</th>
                         <th class="fi-ta-header-cell px-6 py-4 text-right font-semibold text-gray-900 dark:text-white">Кол-во</th>
                     </tr>
@@ -127,8 +174,8 @@
                 <tbody class="fi-ta-body divide-y divide-gray-200 dark:divide-white/10">
                     @forelse ($this->getRows() as $row)
                         <tr class="fi-ta-row odd:bg-white even:bg-gray-50 dark:odd:bg-white/5 dark:even:bg-gray-800 cursor-pointer transition-all duration-150 hover:shadow-md" 
-                            @click="$wire.openStage('{{ $row['unified_stage'] }}').then(data => { deals = data.deals; modalStage = data.stage; currentIndex = 0; showModal = true; })">
-                            <td class="fi-ta-cell px-6 py-4 whitespace-nowrap">{{ $row['report_date'] }}</td>
+                            @click="openStage('{{ $row['unified_stage'] }}')">
+                            <td class="fi-ta-cell px-6 py-4 whitespace-nowrap">{{ $row['week_start'] }}</td>
                             <td class="fi-ta-cell px-6 py-4 whitespace-nowrap">{{ $row['stage_label'] }}</td>
                             <td class="fi-ta-cell px-6 py-4 whitespace-nowrap text-right">
                                 @php
@@ -158,227 +205,202 @@
         </div>
     </x-filament::card>
 
-    {{-- Модалка с деталями сделки --}}
+    {{-- Модалка с табами --}}
     <div x-show="showModal" 
          x-cloak
-         @click.self="showModal = false"
-         x-transition:enter="transition ease-out duration-200"
-         x-transition:enter-start="opacity-0"
-         x-transition:enter-end="opacity-100"
-         x-transition:leave="transition ease-in duration-150"
-         x-transition:leave-start="opacity-100"
-         x-transition:leave-end="opacity-0"
-         class="fixed inset-0 z-50 flex items-end lg:items-center justify-center bg-black/70">
+         class="fixed inset-0 z-50 overflow-y-auto"
+         style="display: none;">
+         
+        {{-- Backdrop --}}
+        <div class="fixed inset-0 bg-black/70" @click="showModal = false"></div>
         
-        {{-- Desktop/Tablet модалка --}}
-        <div @click.stop 
-             class="hidden lg:block bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-3xl w-full max-h-[90vh] overflow-hidden"
-             x-transition:enter="transform transition ease-out duration-300"
-             x-transition:enter-start="scale-95 opacity-0"
-             x-transition:enter-end="scale-100 opacity-100"
-             x-transition:leave="transform transition ease-in duration-200"
-             x-transition:leave-start="scale-100 opacity-100"
-             x-transition:leave-end="scale-95 opacity-0">
-            
-            <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-white/10">
-                <h2 class="text-xl font-semibold text-gray-900 dark:text-white" x-text="modalStage || 'Сделки'"></h2>
-                <button @click="showModal = false" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200" aria-label="Закрыть">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                </button>
-            </div>
-
-            <div class="grid grid-cols-3 gap-6 p-6 max-h-[calc(90vh-140px)] overflow-y-auto" x-ref="dealsList">
-                {{-- Список сделок слева --}}
-                <div class="col-span-1 space-y-2 border-r border-gray-200 dark:border-white/10 pr-4">
-                    <template x-for="(deal, idx) in deals" :key="deal.id">
-                        <div @click="currentIndex = idx" 
-                             :class="currentIndex === idx ? 'deal-active bg-blue-50 dark:bg-blue-900/20 border-blue-500' : 'bg-gray-50 dark:bg-gray-700/50 border-gray-200 dark:border-white/10'"
-                             class="p-3 rounded-lg border-2 cursor-pointer transition-all hover:shadow-md">
-                            <div class="font-medium text-sm text-gray-900 dark:text-white">
-                                #<span x-text="deal.id"></span> — <span x-text="deal.title"></span>
-                            </div>
-                            <div class="text-xs text-gray-600 dark:text-gray-300 mt-1">
-                                <span x-text="deal.created"></span>
-                            </div>
-                        </div>
-                    </template>
-                    <div x-show="deals.length === 0" class="text-sm text-gray-600 dark:text-gray-300">Нет сделок</div>
+        {{-- Modal content --}}
+        <div class="relative min-h-screen flex items-center justify-center p-4">
+            <div @click.stop 
+                 class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-hidden"
+                 x-transition:enter="transform transition ease-out duration-300"
+                 x-transition:enter-start="scale-95 opacity-0"
+                 x-transition:enter-end="scale-100 opacity-100">
+                
+                {{-- Header --}}
+                <div class="flex items-center justify-between p-6 border-b dark:border-white/10">
+                    <div>
+                        <h2 class="text-xl font-bold text-gray-900 dark:text-white" x-text="stageName"></h2>
+                        <p class="text-sm text-gray-500 dark:text-gray-400">
+                            Сделка <span x-text="currentDealIndex + 1"></span> из <span x-text="deals.length"></span>
+                        </p>
+                    </div>
+                    <button @click="showModal = false" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
                 </div>
-
-                {{-- Детали текущей сделки справа --}}
-                <div class="col-span-2" x-show="currentDeal">
-                    <div class="space-y-4">
-                        <div>
-                            <h3 class="text-lg font-bold text-gray-900 dark:text-white">
-                                #<span x-text="currentDeal?.id"></span> — <span x-text="currentDeal?.title"></span>
-                            </h3>
-                        </div>
-
-                        <div class="grid grid-cols-2 gap-4 text-sm">
+                
+                {{-- Tabs --}}
+                <div class="flex border-b dark:border-white/10">
+                    <button @click="activeTab = 'info'" 
+                            :class="activeTab === 'info' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500'"
+                            class="px-6 py-3 font-medium text-sm">
+                        📋 Информация
+                    </button>
+                    <button @click="activeTab = 'timeline'" 
+                            :class="activeTab === 'timeline' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500'"
+                            class="px-6 py-3 font-medium text-sm">
+                        ⏱️ Timeline
+                    </button>
+                    <button @click="activeTab = 'actions'" 
+                            :class="activeTab === 'actions' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500'"
+                            class="px-6 py-3 font-medium text-sm">
+                        ⚡ Действия
+                    </button>
+                </div>
+                
+                {{-- Content --}}
+                <div class="p-6 overflow-y-auto max-h-[60vh]">
+                    {{-- Tab: Информация --}}
+                    <div x-show="activeTab === 'info'">
+                        <dl class="grid grid-cols-2 gap-4">
                             <div>
-                                <span class="font-semibold text-gray-700 dark:text-gray-300">Создано:</span>
-                                <span class="text-gray-900 dark:text-white" x-text="currentDeal?.created"></span>
+                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Сделка</dt>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-white" x-text="currentDeal.title"></dd>
                             </div>
                             <div>
-                                <span class="font-semibold text-gray-700 dark:text-gray-300">Ответственный:</span>
-                                <span class="text-gray-900 dark:text-white" x-text="currentDeal?.assigned"></span>
+                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">ID</dt>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-white" x-text="currentDeal.id"></dd>
                             </div>
                             <div>
-                                <span class="font-semibold text-gray-700 dark:text-gray-300">Телефон:</span>
-                                <span class="text-gray-900 dark:text-white" x-text="currentDeal?.phone || 'Не указан'"></span>
+                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Телефон</dt>
+                                <dd class="mt-1 text-sm">
+                                    <a :href="'tel:' + currentDeal.phone" 
+                                       x-text="currentDeal.phone"
+                                       class="text-blue-600 hover:underline"></a>
+                                </dd>
                             </div>
                             <div>
-                                <span class="font-semibold text-gray-700 dark:text-gray-300">Email:</span>
-                                <span class="text-gray-900 dark:text-white" x-text="currentDeal?.email || 'Не указан'"></span>
+                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Email</dt>
+                                <dd class="mt-1 text-sm">
+                                    <a :href="'mailto:' + currentDeal.email" 
+                                       x-text="currentDeal.email"
+                                       class="text-blue-600 hover:underline"></a>
+                                </dd>
                             </div>
-                            <div class="col-span-2">
-                                <span class="font-semibold text-gray-700 dark:text-gray-300">Источник:</span>
-                                <span class="text-gray-900 dark:text-white" x-text="currentDeal?.source"></span>
+                            <div>
+                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Источник</dt>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-white" x-text="currentDeal.source"></dd>
                             </div>
-                        </div>
-
-                        <div>
-                            <a :href="currentDeal?.bitrix_url" target="_blank" class="fi-btn fi-btn-size-sm fi-color-primary inline-flex items-center gap-2">
-                                <span>Открыть в Bitrix</span>
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
-                            </a>
-                        </div>
-
-                        {{-- Timeline переходов --}}
+                            <div>
+                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Ответственный</dt>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-white" x-text="currentDeal.responsible"></dd>
+                            </div>
+                        </dl>
+                        
+                        {{-- Progress Bar --}}
                         <div class="mt-6">
-                            <h4 class="font-semibold text-gray-900 dark:text-white mb-3">История переходов</h4>
-                            <div class="relative pl-8 space-y-4">
-                                <div class="absolute left-3 top-0 bottom-0 w-0.5 bg-gray-300 dark:bg-gray-600"></div>
-                                <template x-for="(event, idx) in (currentDeal?.timeline || [])" :key="idx">
-                                    <div class="relative">
-                                        <div :class="{
-                                            'bg-green-500': event.color === 'success',
-                                            'bg-red-500': event.color === 'danger',
-                                            'bg-yellow-500': event.color === 'warning',
-                                            'bg-blue-500': event.color === 'info'
-                                        }" class="absolute -left-5 w-3 h-3 rounded-full border-2 border-white dark:border-gray-800"></div>
-                                        <div class="text-sm">
-                                            <div class="font-medium text-gray-900 dark:text-white" x-text="event.label"></div>
-                                            <div class="text-xs text-gray-600 dark:text-gray-400" x-text="event.changed_at"></div>
-                                        </div>
-                                    </div>
-                                </template>
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-sm font-medium text-gray-900 dark:text-white">Прогресс по воронке</span>
+                                <span class="text-sm text-gray-500 dark:text-gray-400" x-text="(currentDeal.progress || 0) + '%'"></span>
+                            </div>
+                            <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+                                <div class="bg-blue-600 h-2 rounded-full transition-all duration-500"
+                                     :style="'width: ' + (currentDeal.progress || 0) + '%'"></div>
                             </div>
                         </div>
                     </div>
-                </div>
-            </div>
-
-            {{-- Навигация --}}
-            <div class="flex items-center justify-between px-6 py-4 border-t border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-900">
-                <button @click="prevDeal()" :disabled="currentIndex === 0" 
-                        class="fi-btn fi-btn-size-md fi-color-gray disabled:opacity-50">
-                    ← Prev (L)
-                </button>
-                <span class="text-sm text-gray-600 dark:text-gray-300">
-                    Сделка <span x-text="currentIndex + 1"></span> из <span x-text="deals.length"></span>
-                </span>
-                <button @click="nextDeal()" :disabled="currentIndex >= deals.length - 1" 
-                        class="fi-btn fi-btn-size-md fi-color-gray disabled:opacity-50">
-                    Next (N) →
-                </button>
-            </div>
-        </div>
-
-        {{-- Mobile sheet-style модалка --}}
-        <div @click.stop 
-             class="lg:hidden bg-white dark:bg-gray-800 rounded-t-2xl shadow-xl w-full max-h-[95vh] overflow-hidden"
-             x-transition:enter="transform transition ease-out duration-300"
-             x-transition:enter-start="translate-y-full"
-             x-transition:enter-end="translate-y-0"
-             x-transition:leave="transform transition ease-in duration-200"
-             x-transition:leave-start="translate-y-0"
-             x-transition:leave-end="translate-y-full">
-            
-            <div class="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-white/10">
-                <h2 class="text-lg font-semibold text-gray-900 dark:text-white" x-text="modalStage || 'Сделки'"></h2>
-                <button @click="showModal = false" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                </button>
-            </div>
-
-            <div class="p-4 max-h-[calc(95vh-120px)] overflow-y-auto" x-show="currentDeal">
-                <div class="space-y-4">
-                    <div>
-                        <h3 class="text-base font-bold text-gray-900 dark:text-white">
-                            #<span x-text="currentDeal?.id"></span> — <span x-text="currentDeal?.title"></span>
-                        </h3>
-                    </div>
-
-                    <div class="space-y-2 text-sm">
-                        <div><strong>Создано:</strong> <span x-text="currentDeal?.created"></span></div>
-                        <div><strong>Ответственный:</strong> <span x-text="currentDeal?.assigned"></span></div>
-                        <div><strong>Телефон:</strong> <span x-text="currentDeal?.phone || 'Не указан'"></span></div>
-                        <div><strong>Email:</strong> <span x-text="currentDeal?.email || 'Не указан'"></span></div>
-                        <div><strong>Источник:</strong> <span x-text="currentDeal?.source"></span></div>
-                    </div>
-
-                    <div>
-                        <a :href="currentDeal?.bitrix_url" target="_blank" class="fi-btn fi-btn-size-sm fi-color-primary w-full">
-                            Открыть в Bitrix
-                        </a>
-                    </div>
-
-                    <div class="mt-4">
-                        <h4 class="font-semibold text-gray-900 dark:text-white mb-2">История</h4>
-                        <div class="space-y-2">
-                            <template x-for="(event, idx) in (currentDeal?.timeline || [])" :key="idx">
-                                <div :class="{
-                                    'bg-green-50 border-green-500': event.color === 'success',
-                                    'bg-red-50 border-red-500': event.color === 'danger',
-                                    'bg-yellow-50 border-yellow-500': event.color === 'warning',
-                                    'bg-blue-50 border-blue-500': event.color === 'info'
-                                }" class="p-2 rounded border-l-4 text-sm">
-                                    <div class="font-medium text-gray-900 dark:text-white" x-text="event.label"></div>
-                                    <div class="text-xs text-gray-600 dark:text-gray-400" x-text="event.changed_at"></div>
-                                </div>
+                    
+                    {{-- Tab: Timeline --}}
+                    <div x-show="activeTab === 'timeline'">
+                        <ul class="space-y-4">
+                            <template x-for="(event, idx) in (currentDeal.timeline || [])" :key="idx">
+                                <li class="flex gap-4">
+                                    <div class="flex flex-col items-center">
+                                        <div class="w-3 h-3 rounded-full"
+                                             :class="{
+                                                 'bg-green-500': event.color === 'success',
+                                                 'bg-red-500': event.color === 'danger',
+                                                 'bg-yellow-500': event.color === 'warning',
+                                                 'bg-blue-500': event.color === 'info'
+                                             }">
+                                        </div>
+                                        <div class="w-0.5 h-full bg-gray-300 dark:bg-gray-600 mt-2" 
+                                             x-show="idx < (currentDeal.timeline || []).length - 1"></div>
+                                    </div>
+                                    <div class="flex-1 pb-4">
+                                        <p class="text-sm font-medium text-gray-900 dark:text-white" x-text="event.label"></p>
+                                        <p class="text-xs text-gray-600 dark:text-gray-400" x-text="event.changed_at"></p>
+                                    </div>
+                                </li>
                             </template>
+                        </ul>
+                    </div>
+                    
+                    {{-- Tab: Действия --}}
+                    <div x-show="activeTab === 'actions'">
+                        <div class="grid grid-cols-2 gap-4">
+                            <button @click="window.location.href = 'tel:' + currentDeal.phone"
+                                    class="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 flex items-center justify-center gap-2">
+                                📞 Позвонить
+                            </button>
+                            <button @click="window.location.href = 'mailto:' + currentDeal.email"
+                                    class="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 flex items-center justify-center gap-2">
+                                ✉️ Email
+                            </button>
+                            <button @click="window.open(currentDeal.bitrix_url, '_blank')"
+                                    class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center justify-center gap-2">
+                                🔗 Bitrix24
+                            </button>
+                            <button @click="copyDealInfo(currentDeal)"
+                                    class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center justify-center gap-2">
+                                📋 Копировать
+                            </button>
                         </div>
                     </div>
                 </div>
-            </div>
-
-            <div class="flex items-center justify-between px-4 py-3 border-t border-gray-200 dark:border-white/10">
-                <button @click="prevDeal()" :disabled="currentIndex === 0" class="fi-btn fi-btn-size-sm fi-color-gray disabled:opacity-50">← Prev</button>
-                <span class="text-sm text-gray-600 dark:text-gray-300"><span x-text="currentIndex + 1"></span>/<span x-text="deals.length"></span></span>
-                <button @click="nextDeal()" :disabled="currentIndex >= deals.length - 1" class="fi-btn fi-btn-size-sm fi-color-gray disabled:opacity-50">Next →</button>
+                
+                {{-- Footer: Navigation --}}
+                <div class="flex items-center justify-between p-6 border-t dark:border-white/10">
+                    <button @click="prevDeal()" 
+                            :disabled="currentDealIndex === 0"
+                            :class="currentDealIndex === 0 ? 'opacity-50 cursor-not-allowed' : ''"
+                            class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
+                        ← Предыдущая (L)
+                    </button>
+                    <span class="text-sm text-gray-500 dark:text-gray-400">
+                        Используйте N / L для навигации
+                    </span>
+                    <button @click="nextDeal()" 
+                            :disabled="currentDealIndex === deals.length - 1"
+                            :class="currentDealIndex === deals.length - 1 ? 'opacity-50 cursor-not-allowed' : ''"
+                            class="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
+                        Следующая (N) →
+                    </button>
+                </div>
             </div>
         </div>
     </div>
 
-    {{-- Модалка с подсказками по горячим клавишам --}}
-    <div x-show="showHelp" 
+    {{-- Подсказка по горячим клавишам --}}
+    <div x-show="showShortcuts" 
          x-cloak
-         @click.self="showHelp = false"
-         class="fixed inset-0 z-50 flex items-center justify-center bg-black/70">
-        <div @click.stop class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-md w-full p-6">
-            <div class="flex items-center justify-between mb-4">
-                <h2 class="text-xl font-semibold text-gray-900 dark:text-white">Горячие клавиши</h2>
-                <button @click="showHelp = false" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                </button>
-            </div>
-            <div class="space-y-2 text-sm">
-                <div class="flex justify-between"><kbd class="px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded">F</kbd> <span>Открыть/закрыть фильтры</span></div>
-                <div class="flex justify-between"><kbd class="px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded">E</kbd> <span>Экспорт в Excel</span></div>
-                <div class="flex justify-between"><kbd class="px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded">N</kbd> <span>Следующая сделка (в модалке)</span></div>
-                <div class="flex justify-between"><kbd class="px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded">L</kbd> <span>Предыдущая сделка (в модалке)</span></div>
-                <div class="flex justify-between"><kbd class="px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded">ESC / Q</kbd> <span>Закрыть модалку</span></div>
-                <div class="flex justify-between"><kbd class="px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded">?</kbd> <span>Эта подсказка</span></div>
-            </div>
+         x-transition
+         class="fixed bottom-4 right-4 bg-white dark:bg-gray-800 rounded-lg shadow-xl p-4 z-50 max-w-sm">
+        <div class="flex items-center justify-between mb-2">
+            <h3 class="font-bold text-gray-900 dark:text-white">⌨️ Горячие клавиши</h3>
+            <button @click="showShortcuts = false" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">×</button>
         </div>
+        <ul class="text-sm space-y-1 text-gray-700 dark:text-gray-300">
+            <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">N</kbd> - Следующая сделка</li>
+            <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">L</kbd> - Предыдущая сделка</li>
+            <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">ESC</kbd> - Закрыть</li>
+            <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">F</kbd> - Фильтры</li>
+            <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">E</kbd> - Экспорт Excel</li>
+            <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">?</kbd> - Эта подсказка</li>
+        </ul>
     </div>
 
-    {{-- FAB для экспорта на мобильных --}}
-    <div class="lg:hidden fixed bottom-6 right-6 z-30">
-        <button @click="$wire.call('getHeaderActions')[0].action()" 
-                class="w-14 h-14 bg-green-500 hover:bg-green-600 text-white rounded-full shadow-lg flex items-center justify-center">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-        </button>
-    </div>
+    {{-- FAB кнопка экспорта (мобильные) --}}
+    <button @click="$wire.exportExcel()"
+            class="lg:hidden fixed bottom-4 right-4 w-14 h-14 bg-blue-600 text-white rounded-full shadow-lg flex items-center justify-center z-40 hover:bg-blue-700">
+        📥
+    </button>
 </x-filament-panels::page>

@@ -7,8 +7,6 @@ use App\Models\DealStageSnapshot;
 use App\Exports\DailyReportExport;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
 use Filament\Actions\Action;
 use Maatwebsite\Excel\Facades\Excel;
@@ -23,10 +21,13 @@ class DailyReport extends Page
     public ?string $reportDate = null;
     public ?string $responsibleId = null;
     public ?string $categoryId = null;
+    public bool $showFilters = false;
 
     public function mount(): void
     {
-        $this->reportDate = now()->toDateString();
+        $this->reportDate = request()->query('reportDate', now()->toDateString());
+        $this->categoryId = request()->query('categoryId', '');
+        $this->responsibleId = request()->query('responsibleId', '');
     }
 
     protected function getHeaderActions(): array
@@ -37,32 +38,23 @@ class DailyReport extends Page
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('success')
                 ->action(function () {
-                    $data = $this->getRows();
-                    $filename = 'HR_Report_Daily_' . ($this->reportDate ?? now()->toDateString()) . '.xlsx';
-                    return Excel::download(new DailyReportExport($data, $this->reportDate ?? now()->toDateString()), $filename);
+                    return $this->exportExcel();
                 }),
         ];
     }
 
-    public function getFormSchema(): array
+    public function exportExcel()
     {
-        return [
-            DatePicker::make('reportDate')
-                ->label('Дата')
-                ->default(now()->toDateString())
-                ->reactive(),
-            Select::make('categoryId')
-                ->label('Воронка')
-                ->options($this->categoryOptions())
-                ->placeholder('Все')
-                ->reactive(),
-            Select::make('responsibleId')
-                ->label('Ответственный')
-                ->options($this->getUserOptions())
-                ->placeholder('Все')
-                ->searchable()
-                ->reactive(),
-        ];
+        $data = $this->getRows();
+        $filename = 'HR_Report_Daily_' . ($this->reportDate ?? now()->toDateString()) . '.xlsx';
+        return Excel::download(new DailyReportExport($data, $this->reportDate ?? now()->toDateString()), $filename);
+    }
+
+    public function resetFilters(): void
+    {
+        $this->reportDate = now()->toDateString();
+        $this->categoryId = '';
+        $this->responsibleId = '';
     }
 
     protected function getUserOptions(): array
@@ -150,7 +142,7 @@ class DailyReport extends Page
         if (empty($dealIds)) {
             return [
                 'deals' => [],
-                'stage' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
+                'stageName' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
             ];
         }
 
@@ -177,11 +169,13 @@ class DailyReport extends Page
                         'id' => (string) $dealId,
                         'title' => (string) ($deal['TITLE'] ?? ''),
                         'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
+                        'responsible' => (string) ($deal['ASSIGNED_BY_NAME'] ?? ''),
                         'created' => (string) ($deal['DATE_CREATE'] ?? ''),
-                        'phone' => (string) ($deal['PHONE'] ?? $deal['UF_CRM_PHONE'] ?? ''),
-                        'email' => (string) ($deal['EMAIL'] ?? $deal['UF_CRM_EMAIL'] ?? ''),
-                        'source' => (string) ($deal['SOURCE_ID'] ?? $deal['UF_CRM_SOURCE'] ?? 'Не указан'),
+                        'phone' => (string) ($deal['PHONE'][0]['VALUE'] ?? $deal['UF_CRM_PHONE'] ?? ''),
+                        'email' => (string) ($deal['EMAIL'][0]['VALUE'] ?? $deal['UF_CRM_EMAIL'] ?? ''),
+                        'source' => (string) ($deal['SOURCE_DESCRIPTION'] ?? 'Не указан'),
                         'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
+                        'progress' => $this->calculateProgress(count($timeline)),
                         'timeline' => $timeline,
                     ];
                 }
@@ -190,8 +184,14 @@ class DailyReport extends Page
         
         return [
             'deals' => $deals,
-            'stage' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
+            'stageName' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
         ];
+    }
+
+    private function calculateProgress(int $stageCount): int
+    {
+        $totalStages = 10; // Общее количество этапов в воронке
+        return min(100, (int)(($stageCount / $totalStages) * 100));
     }
 
     protected function getDealTimeline(int $dealId, array $hrFunnel, array $statusesCache, array $stageColors): array

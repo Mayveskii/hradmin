@@ -7,8 +7,6 @@ use App\Models\DealStageSnapshot;
 use App\Exports\WeeklyReportExport;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
 use Filament\Actions\Action;
 use Maatwebsite\Excel\Facades\Excel;
@@ -23,10 +21,13 @@ class WeeklyReport extends Page
     public ?string $weekStart = null;
     public ?string $responsibleId = null;
     public ?string $categoryId = null;
+    public bool $showFilters = false;
 
     public function mount(): void
     {
-        $this->weekStart = now()->startOfWeek()->toDateString();
+        $this->weekStart = request()->query('weekStart', now()->startOfWeek()->toDateString());
+        $this->categoryId = request()->query('categoryId', '');
+        $this->responsibleId = request()->query('responsibleId', '');
     }
 
     protected function getHeaderActions(): array
@@ -37,32 +38,23 @@ class WeeklyReport extends Page
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('success')
                 ->action(function () {
-                    $data = $this->getRows();
-                    $filename = 'HR_Report_Weekly_' . ($this->weekStart ?? now()->startOfWeek()->toDateString()) . '.xlsx';
-                    return Excel::download(new WeeklyReportExport($data, $this->weekStart ?? now()->startOfWeek()->toDateString()), $filename);
+                    return $this->exportExcel();
                 }),
         ];
     }
 
-    public function getFormSchema(): array
+    public function exportExcel()
     {
-        return [
-            DatePicker::make('weekStart')
-                ->label('Начало недели')
-                ->default(now()->startOfWeek()->toDateString())
-                ->reactive(),
-            Select::make('categoryId')
-                ->label('Воронка')
-                ->options($this->categoryOptions())
-                ->placeholder('Все')
-                ->reactive(),
-            Select::make('responsibleId')
-                ->label('Ответственный')
-                ->options($this->getUserOptions())
-                ->placeholder('Все')
-                ->searchable()
-                ->reactive(),
-        ];
+        $data = $this->getRows();
+        $filename = 'HR_Report_Weekly_' . ($this->weekStart ?? now()->startOfWeek()->toDateString()) . '.xlsx';
+        return Excel::download(new WeeklyReportExport($data, $this->weekStart ?? now()->startOfWeek()->toDateString()), $filename);
+    }
+
+    public function resetFilters(): void
+    {
+        $this->weekStart = now()->startOfWeek()->toDateString();
+        $this->categoryId = '';
+        $this->responsibleId = '';
     }
 
     protected function getUserOptions(): array
@@ -154,7 +146,7 @@ class WeeklyReport extends Page
         if (empty($dealIds)) {
             return [
                 'deals' => [],
-                'stage' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
+                'stageName' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
             ];
         }
 
@@ -181,11 +173,13 @@ class WeeklyReport extends Page
                         'id' => (string) $dealId,
                         'title' => (string) ($deal['TITLE'] ?? ''),
                         'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
+                        'responsible' => (string) ($deal['ASSIGNED_BY_NAME'] ?? ''),
                         'created' => (string) ($deal['DATE_CREATE'] ?? ''),
-                        'phone' => (string) ($deal['PHONE'] ?? $deal['UF_CRM_PHONE'] ?? ''),
-                        'email' => (string) ($deal['EMAIL'] ?? $deal['UF_CRM_EMAIL'] ?? ''),
-                        'source' => (string) ($deal['SOURCE_ID'] ?? $deal['UF_CRM_SOURCE'] ?? 'Не указан'),
+                        'phone' => (string) ($deal['PHONE'][0]['VALUE'] ?? $deal['UF_CRM_PHONE'] ?? ''),
+                        'email' => (string) ($deal['EMAIL'][0]['VALUE'] ?? $deal['UF_CRM_EMAIL'] ?? ''),
+                        'source' => (string) ($deal['SOURCE_DESCRIPTION'] ?? 'Не указан'),
                         'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
+                        'progress' => $this->calculateProgress(count($timeline)),
                         'timeline' => $timeline,
                     ];
                 }
@@ -194,8 +188,14 @@ class WeeklyReport extends Page
         
         return [
             'deals' => $deals,
-            'stage' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
+            'stageName' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
         ];
+    }
+
+    private function calculateProgress(int $stageCount): int
+    {
+        $totalStages = 10; // Общее количество этапов в воронке
+        return min(100, (int)(($stageCount / $totalStages) * 100));
     }
 
     protected function getDealTimeline(int $dealId, array $hrFunnel, array $statusesCache, array $stageColors): array
