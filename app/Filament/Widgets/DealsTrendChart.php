@@ -53,6 +53,38 @@ class DealsTrendChart extends ChartWidget
     {
         return 'line';
     }
+
+    protected function getOptions(): array
+    {
+        return [
+            'maintainAspectRatio' => false,
+            'scales' => [
+                'x' => [
+                    'ticks' => [
+                        'color' => '#9ca3af',
+                    ],
+                    'grid' => [
+                        'color' => 'rgba(255, 255, 255, 0.1)',
+                    ],
+                ],
+                'y' => [
+                    'ticks' => [
+                        'color' => '#9ca3af',
+                    ],
+                    'grid' => [
+                        'color' => 'rgba(255, 255, 255, 0.1)',
+                    ],
+                ],
+            ],
+            'plugins' => [
+                'legend' => [
+                    'labels' => [
+                        'color' => '#9ca3af',
+                    ],
+                ],
+            ],
+        ];
+    }
 }
 
 

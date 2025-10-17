@@ -94,10 +94,10 @@ class WeeklyReport extends Page
         return $rows;
     }
 
-    public function openStage(string $stageId): void
+    public function openStage(string $stageId): array
     {
-        $this->modalStage = $stageId;
         $client = new Bitrix24Client();
+        $statuses = Cache::get('b24:statuses:v1', []);
         $start = \Illuminate\Support\Carbon::parse($this->weekStart ?? now())->startOfWeek();
         $end = (clone $start)->endOfWeek();
         $filter = [
@@ -131,13 +131,11 @@ class WeeklyReport extends Page
                 if (count($deals) >= 200) break 2;
             }
         }
-        $this->modalDeals = $deals;
-        $this->showModal = true;
-    }
-
-    public function closeModal(): void
-    {
-        $this->showModal = false;
+        
+        return [
+            'deals' => $deals,
+            'stage' => (string) ($statuses[$stageId] ?? $stageId),
+        ];
     }
 }
 

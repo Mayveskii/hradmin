@@ -64,6 +64,37 @@ class DealsByStageChart extends ChartWidget
     {
         return 'bar';
     }
+
+    protected function getOptions(): array
+    {
+        return [
+            'indexAxis' => 'y',
+            'maintainAspectRatio' => false,
+            'scales' => [
+                'x' => [
+                    'ticks' => [
+                        'color' => '#9ca3af',
+                    ],
+                    'grid' => [
+                        'color' => 'rgba(255, 255, 255, 0.1)',
+                    ],
+                ],
+                'y' => [
+                    'ticks' => [
+                        'color' => '#9ca3af',
+                    ],
+                    'grid' => [
+                        'display' => false,
+                    ],
+                ],
+            ],
+            'plugins' => [
+                'legend' => [
+                    'display' => false,
+                ],
+            ],
+        ];
+    }
 }
 
 
