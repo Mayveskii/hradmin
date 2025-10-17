@@ -39,7 +39,7 @@ class WeeklyReport extends Page implements HasTable
         $items = $this->fetchWeekly($client, $statuses);
 
         return $table
-            ->query(fn () => (new Collection($items)))
+            ->records($items)
             ->columns([
                 TextColumn::make('week_start')->label('Неделя'),
                 TextColumn::make('stage_label')->label('Этап'),

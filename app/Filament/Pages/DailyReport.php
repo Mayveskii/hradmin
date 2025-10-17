@@ -39,7 +39,7 @@ class DailyReport extends Page implements HasTable
         $items = $this->fetchDaily($client, $statuses);
 
         return $table
-            ->query(fn () => (new Collection($items)))
+            ->records($items)
             ->columns([
                 TextColumn::make('report_date')->label('Дата'),
                 TextColumn::make('stage_label')->label('Этап'),
