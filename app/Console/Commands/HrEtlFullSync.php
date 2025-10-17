@@ -119,9 +119,19 @@ class HrEtlFullSync extends Command
                 $total += $pageTotal;
                 
                 foreach ($items as $item) {
-                    $dealId = (int) $item['OWNER_ID'];
-                    $stageId = (string) $item['STAGE_ID'];
-                    $changedAt = $item['CREATED_TIME'] ?? $item['MODIFY_TIME'] ?? now();
+                    // Normalize keys coming from Bitrix24: support multiple variants
+                    $dealIdRaw = $item['OWNER_ID'] ?? ($item['ENTITY_ID'] ?? ($item['DEAL_ID'] ?? null));
+                    $stageIdRaw = $item['STAGE_ID'] ?? ($item['STATUS_ID'] ?? null);
+                    $changedAtRaw = $item['CREATED_TIME'] ?? ($item['CREATED_DATE'] ?? ($item['MODIFY_TIME'] ?? null));
+
+                    if ($dealIdRaw === null || $stageIdRaw === null) {
+                        // Skip malformed record
+                        continue;
+                    }
+
+                    $dealId = (int) $dealIdRaw;
+                    $stageId = (string) $stageIdRaw;
+                    $changedAt = $changedAtRaw ?? now();
                     
                     $existing = DB::table('raw_b24_stage')
                         ->where('deal_id', $dealId)

@@ -94,11 +94,20 @@ class Bitrix24Client
     {
         $start = 0;
         do {
-            $response = $this->get('crm.stagehistory.list.json', [
-                'entityTypeId' => 2, // deals
+            // Force entityTypeId=2 (deals). Merge with custom filter if provided
+            $params = [
+                'entityTypeId' => 2,
                 'filter' => $filter,
                 'start' => $start,
-            ]);
+                // select multiple possible keys to be safe across B24 builds
+                'select' => [
+                    'OWNER_ID','ENTITY_ID','DEAL_ID',
+                    'STAGE_ID','STATUS_ID',
+                    'CREATED_TIME','CREATED_DATE','MODIFY_TIME'
+                ],
+            ];
+
+            $response = $this->get('crm.stagehistory.list.json', $params);
             
             $result = $response['result'] ?? [];
             if (is_array($result) && isset($result['items'])) {
@@ -109,6 +118,17 @@ class Bitrix24Client
                 break;
             }
             
+            // Normalize items inside the response for downstream consumers that might rely on keys
+            $normalized = $result;
+            foreach ($normalized as &$it) {
+                $it['__deal_id'] = $it['OWNER_ID'] ?? ($it['ENTITY_ID'] ?? ($it['DEAL_ID'] ?? null));
+                $it['__stage_id'] = $it['STAGE_ID'] ?? ($it['STATUS_ID'] ?? null);
+                $it['__ts'] = $it['CREATED_TIME'] ?? ($it['CREATED_DATE'] ?? ($it['MODIFY_TIME'] ?? null));
+            }
+            unset($it);
+
+            // Return same envelope but with normalized helper fields for convenience
+            $response['result'] = $normalized;
             yield $response;
             $start += $pageSize;
             
