@@ -18,6 +18,9 @@ class DailyReport extends Page
     public ?string $reportDate = null;
     public ?string $responsibleId = null;
     public ?string $categoryId = null;
+    public bool $showModal = false;
+    public array $modalDeals = [];
+    public ?string $modalStage = null;
 
     public function mount(): void
     {
@@ -116,6 +119,51 @@ class DailyReport extends Page
             return strcmp($a['stage_label'], $b['stage_label']);
         });
         return $rows;
+    }
+
+    public function openStage(string $stageId): void
+    {
+        $this->modalStage = $stageId;
+        $client = new Bitrix24Client();
+        $date = $this->reportDate ?? now()->toDateString();
+        $filter = [
+            'STAGE_ID' => $stageId,
+            '>=DATE_CREATE' => $date . ' 00:00:00',
+            '<=DATE_CREATE' => $date . ' 23:59:59',
+        ];
+        if ($this->categoryId !== null && $this->categoryId !== '') {
+            $filter['CATEGORY_ID'] = (int) $this->categoryId;
+        }
+        if ($this->responsibleId !== null && $this->responsibleId !== '') {
+            $filter['ASSIGNED_BY_ID'] = (int) $this->responsibleId;
+        }
+
+        $deals = [];
+        foreach ($client->listAllDeals($filter) as $page) {
+            if (isset($page['error'])) {
+                break;
+            }
+            $result = $page['result'] ?? [];
+            if (is_array($result) && isset($result['items'])) {
+                $result = $result['items'];
+            }
+            foreach ($result as $deal) {
+                $deals[] = [
+                    'id' => (string) ($deal['ID'] ?? ''),
+                    'title' => (string) ($deal['TITLE'] ?? ''),
+                    'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
+                    'created' => (string) ($deal['DATE_CREATE'] ?? ''),
+                ];
+                if (count($deals) >= 200) break 2;
+            }
+        }
+        $this->modalDeals = $deals;
+        $this->showModal = true;
+    }
+
+    public function closeModal(): void
+    {
+        $this->showModal = false;
     }
 
 }

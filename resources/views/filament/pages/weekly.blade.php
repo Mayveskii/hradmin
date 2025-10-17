@@ -11,7 +11,7 @@
                 </thead>
                 <tbody class="fi-ta-body divide-y divide-gray-200 dark:divide-white\/10">
                     @forelse ($this->getRows() as $row)
-                        <tr class="fi-ta-row odd:bg-white even:bg-gray-50 dark:odd:bg-white\/5 dark:even:bg-white\/10">
+                        <tr class="fi-ta-row odd:bg-white even:bg-gray-50 dark:odd:bg-white\/5 dark:even:bg-white\/10 cursor-pointer" wire:click="openStage('{{ $row['unified_stage'] }}')">
                             <td class="fi-ta-cell px-6 py-3 whitespace-nowrap">{{ $row['week_start'] }}</td>
                             <td class="fi-ta-cell px-6 py-3 whitespace-nowrap">{{ $row['stage_label'] }}</td>
                             <td class="fi-ta-cell px-6 py-3 whitespace-nowrap text-right">
@@ -29,6 +29,27 @@
             </table>
         </div>
     </x-filament::card>
+
+    <x-filament::modal
+        icon="heroicon-o-list-bullet"
+        :visible="$this->showModal"
+        :heading="($this->modalStage ?? 'Сделки')"
+        :close-button="true"
+        x-on:closed="$wire.closeModal()"
+    >
+        <div class="space-y-2 max-h-96 overflow-y-auto">
+            @forelse ($this->modalDeals as $d)
+                <div class="flex items-center justify-between border-b border-gray-200 dark:border-white/10 py-2">
+                    <div class="min-w-0">
+                        <div class="font-medium truncate">#{{ $d['id'] }} — {{ $d['title'] }}</div>
+                        <div class="text-xs text-gray-600 dark:text-gray-300">Создано: {{ $d['created'] }} · Ответственный: {{ $d['assigned'] }}</div>
+                    </div>
+                </div>
+            @empty
+                <div class="text-sm text-gray-600 dark:text-gray-300">Нет сделок</div>
+            @endforelse
+        </div>
+    </x-filament::modal>
 </x-filament-panels::page>
 
 

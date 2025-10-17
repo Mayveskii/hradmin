@@ -5,6 +5,8 @@ namespace App\Filament\Pages;
 use Filament\Pages\Dashboard as BaseDashboard;
 use Illuminate\Support\Facades\Cache;
 use App\Services\Bitrix24Client;
+use App\Filament\Widgets\DealsByStageChart;
+use App\Filament\Widgets\DealsTrendChart;
 
 class Dashboard extends BaseDashboard
 {
@@ -13,8 +15,10 @@ class Dashboard extends BaseDashboard
 
     public function getWidgets(): array
     {
-        // Можно добавить быстрые показатели по сделкам за сегодня
-        return [];
+        return [
+            DealsByStageChart::class,
+            DealsTrendChart::class,
+        ];
     }
 }
 
