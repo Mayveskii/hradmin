@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Cache;
 class DealsByStageChart extends ChartWidget
 {
     protected static ?string $heading = 'Сделки по этапам (сегодня)';
+    protected static ?int $contentHeight = 300;
 
     protected function getData(): array
     {
@@ -35,7 +36,12 @@ class DealsByStageChart extends ChartWidget
             $labels = [];
             $values = [];
             foreach ($counts as $stage => $cnt) {
-                $labels[] = (string) ($statuses[$stage] ?? $stage);
+                $label = (string) ($statuses[$stage] ?? $stage);
+                // сократим длинные названия
+                if (mb_strlen($label) > 25) {
+                    $label = mb_substr($label, 0, 22) . '...';
+                }
+                $labels[] = $label;
                 $values[] = $cnt;
             }
             return [

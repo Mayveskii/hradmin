@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Cache;
 class DealsTrendChart extends ChartWidget
 {
     protected static ?string $heading = 'Динамика сделок (7 дней)';
+    protected static ?int $contentHeight = 300;
 
     protected function getData(): array
     {

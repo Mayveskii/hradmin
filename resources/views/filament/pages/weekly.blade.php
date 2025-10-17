@@ -31,11 +31,10 @@
     </x-filament::card>
 
     <x-filament::modal
+        wire:model="showModal"
         icon="heroicon-o-list-bullet"
-        :visible="$this->showModal"
-        :heading="($this->modalStage ?? 'Сделки')"
-        :close-button="true"
-        x-on:closed="$wire.closeModal()"
+        heading="Сделки"
+        width="2xl"
     >
         <div class="space-y-2 max-h-96 overflow-y-auto">
             @forelse ($this->modalDeals as $d)
