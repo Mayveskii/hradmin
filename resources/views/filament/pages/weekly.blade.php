@@ -378,7 +378,6 @@
             </div>
         </div>
     </div>
-    </div>
 
     {{-- Подсказка по горячим клавишам --}}
     <div x-show="showShortcuts" 
