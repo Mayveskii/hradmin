@@ -1,5 +1,5 @@
-<x-filament-panels::page
-    x-data="{
+<x-filament-panels::page>
+<div x-data="{
         showModal: false,
         showFilters: @entangle('showFilters'),
         showHelp: false,
@@ -47,8 +47,7 @@
     @keydown.window.l.prevent="showModal && prevDeal()"
     @keydown.window.f.prevent="showFilters = !showFilters"
     @keydown.window.e.prevent="$wire.exportExcel()"
-    @keydown.window.shift./.prevent="showShortcuts = !showShortcuts"
->
+    @keydown.window.shift./.prevent="showShortcuts = !showShortcuts">
     {{-- Фильтры (Desktop) --}}
     <div class="mb-4 hidden lg:block">
         <x-filament::card>
@@ -403,4 +402,6 @@
             class="lg:hidden fixed bottom-4 right-4 w-14 h-14 bg-blue-600 text-white rounded-full shadow-lg flex items-center justify-center z-40 hover:bg-blue-700">
         📥
     </button>
+
+</div>
 </x-filament-panels::page>
