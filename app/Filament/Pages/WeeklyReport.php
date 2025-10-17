@@ -229,6 +229,3 @@ class WeeklyReport extends Page
         return $timeline;
     }
 }
-}
-
-
