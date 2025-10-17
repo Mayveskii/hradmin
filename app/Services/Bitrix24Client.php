@@ -45,6 +45,136 @@ class Bitrix24Client
             'start' => $start,
         ]);
     }
+
+    public function callBatch(array $calls): array
+    {
+        // $calls = [ 'c1' => ['method' => 'crm.deal.list', 'params' => [...]], ...]
+        $cmd = [];
+        foreach ($calls as $k => $c) {
+            $m = $c['method'] ?? '';
+            $p = $c['params'] ?? [];
+            $query = http_build_query($p);
+            $cmd[$k] = $m . '?' . $query;
+        }
+        return $this->get('batch.json', ['cmd' => $cmd]);
+    }
+
+    public function listAllDeals(array $filter = [], int $pageSize = 50): \Generator
+    {
+        $start = 0;
+        do {
+            $response = $this->get('crm.deal.list.json', [
+                'filter' => $filter,
+                'start' => $start,
+                'select' => ['ID','TITLE','ASSIGNED_BY_ID','STAGE_ID','CATEGORY_ID','UF_*','DATE_CREATE','DATE_MODIFY'],
+            ]);
+            
+            $result = $response['result'] ?? [];
+            if (is_array($result) && isset($result['items'])) {
+                $result = $result['items'];
+            }
+            
+            if (empty($result)) {
+                break;
+            }
+            
+            yield $response;
+            $start += $pageSize;
+            
+            // Check if there's a next page
+            if (isset($response['next']) && $response['next'] > 0) {
+                $start = $response['next'];
+            } elseif (count($result) < $pageSize) {
+                break; // Last page
+            }
+        } while (true);
+    }
+
+    public function listAllStageHistory(array $filter = [], int $pageSize = 50): \Generator
+    {
+        $start = 0;
+        do {
+            $response = $this->get('crm.stagehistory.list.json', [
+                'entityTypeId' => 2, // deals
+                'filter' => $filter,
+                'start' => $start,
+            ]);
+            
+            $result = $response['result'] ?? [];
+            if (is_array($result) && isset($result['items'])) {
+                $result = $result['items'];
+            }
+            
+            if (empty($result)) {
+                break;
+            }
+            
+            yield $response;
+            $start += $pageSize;
+            
+            // Check if there's a next page
+            if (isset($response['next']) && $response['next'] > 0) {
+                $start = $response['next'];
+            } elseif (count($result) < $pageSize) {
+                break; // Last page
+            }
+        } while (true);
+    }
+
+    public function listAllUsers(int $pageSize = 50): \Generator
+    {
+        $start = 0;
+        do {
+            $response = $this->get('user.get.json', [
+                'start' => $start,
+            ]);
+            
+            $result = $response['result'] ?? [];
+            if (is_array($result) && isset($result['items'])) {
+                $result = $result['items'];
+            }
+            
+            if (empty($result)) {
+                break;
+            }
+            
+            yield $response;
+            $start += $pageSize;
+            
+            // Check if there's a next page
+            if (isset($response['next']) && $response['next'] > 0) {
+                $start = $response['next'];
+            } elseif (count($result) < $pageSize) {
+                break; // Last page
+            }
+        } while (true);
+    }
+
+    public function getStatuses(string $entityId): array
+    {
+        $response = $this->get('crm.status.list.json', [
+            'filter' => ['ENTITY_ID' => $entityId]
+        ]);
+        
+        $result = $response['result'] ?? [];
+        if (is_array($result) && isset($result['items'])) {
+            return $result['items'];
+        }
+        
+        return $result;
+    }
+
+    public function getDealCategories(): array
+    {
+        $response = $this->get('crm.dealcategory.list.json');
+        
+        $result = $response['result'] ?? [];
+        if (is_array($result) && isset($result['items'])) {
+            return $result['items'];
+        }
+        
+        return $result;
+    }
 }
 
 
