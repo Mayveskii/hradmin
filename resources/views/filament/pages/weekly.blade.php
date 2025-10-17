@@ -1,28 +1,28 @@
 <x-filament-panels::page>
     <x-filament::card>
         <div class="overflow-x-auto">
-            <table class="fi-ta-table w-full table-auto text-sm text-gray-950 dark:text-white divide-y divide-gray-200 dark:divide-white\/10">
-                <thead class="fi-ta-header bg-gray-50 dark:bg-white\/5">
+            <table class="fi-ta-table w-full table-auto text-base md:text-sm text-gray-900 dark:text-gray-100 divide-y divide-gray-200 dark:divide-white\/10">
+                <thead class="fi-ta-header bg-gray-100 dark:bg-gray-800">
                     <tr class="fi-ta-header-row">
-                        <th class="fi-ta-header-cell px-4 py-2 text-left font-medium text-gray-600 dark:text-gray-300">Неделя</th>
-                        <th class="fi-ta-header-cell px-4 py-2 text-left font-medium text-gray-600 dark:text-gray-300">Этап</th>
-                        <th class="fi-ta-header-cell px-4 py-2 text-right font-medium text-gray-600 dark:text-gray-300">Кол-во</th>
+                        <th class="fi-ta-header-cell px-6 py-3 text-left font-semibold text-gray-900 dark:text-white">Неделя</th>
+                        <th class="fi-ta-header-cell px-6 py-3 text-left font-semibold text-gray-900 dark:text-white">Этап</th>
+                        <th class="fi-ta-header-cell px-6 py-3 text-right font-semibold text-gray-900 dark:text-white">Кол-во</th>
                     </tr>
                 </thead>
                 <tbody class="fi-ta-body divide-y divide-gray-200 dark:divide-white\/10">
                     @forelse ($this->getRows() as $row)
-                        <tr class="fi-ta-row hover:bg-gray-50 dark:hover:bg-white\/5 transition">
-                            <td class="fi-ta-cell px-4 py-2 whitespace-nowrap">{{ $row['week_start'] }}</td>
-                            <td class="fi-ta-cell px-4 py-2 whitespace-nowrap">{{ $row['stage_label'] }}</td>
-                            <td class="fi-ta-cell px-4 py-2 whitespace-nowrap text-right">
-                                <span class="fi-badge fi-color-primary inline-flex items-center rounded-md bg-primary-600\/10 px-2 py-0.5 text-primary-700 dark:text-primary-400">
+                        <tr class="fi-ta-row odd:bg-white even:bg-gray-50 dark:odd:bg-white\/5 dark:even:bg-white\/10 hover:bg-gray-100 dark:hover:bg-white\/15 transition">
+                            <td class="fi-ta-cell px-6 py-3 whitespace-nowrap">{{ $row['week_start'] }}</td>
+                            <td class="fi-ta-cell px-6 py-3 whitespace-nowrap">{{ $row['stage_label'] }}</td>
+                            <td class="fi-ta-cell px-6 py-3 whitespace-nowrap text-right">
+                                <span class="fi-badge inline-flex items-center rounded-md bg-amber-500\/20 px-2.5 py-0.5 text-amber-400 font-semibold">
                                     {{ $row['cnt'] }}
                                 </span>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="3" class="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">Нет данных</td>
+                            <td colspan="3" class="px-6 py-6 text-center text-base md:text-sm text-gray-600 dark:text-gray-300">Нет данных</td>
                         </tr>
                     @endforelse
                 </tbody>
