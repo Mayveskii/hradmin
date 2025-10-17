@@ -11,7 +11,7 @@
                 </thead>
                 <tbody class="fi-ta-body divide-y divide-gray-200 dark:divide-white\/10">
                     @forelse ($this->getRows() as $row)
-                        <tr class="fi-ta-row odd:bg-white even:bg-gray-50 dark:odd:bg-white\/5 dark:even:bg-white\/10 hover:bg-gray-100 dark:hover:bg-white\/15 transition">
+                        <tr class="fi-ta-row odd:bg-white even:bg-gray-50 dark:odd:bg-white\/5 dark:even:bg-white\/10">
                             <td class="fi-ta-cell px-6 py-3 whitespace-nowrap">{{ $row['report_date'] }}</td>
                             <td class="fi-ta-cell px-6 py-3 whitespace-nowrap">{{ $row['stage_label'] }}</td>
                             <td class="fi-ta-cell px-6 py-3 whitespace-nowrap text-right">
