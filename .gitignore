@@ -27,3 +27,7 @@ Thumbs.db
 *.csv
 /tmp/
 /exports/
+*.jsonl
+*.ndjson
+*.tsv
+stages.json
