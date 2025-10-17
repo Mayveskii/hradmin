@@ -30,12 +30,12 @@ class DailyReport extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn () => DailyMetric::query()
-                ->selectRaw("report_date, unified_stage, cnt, (report_date::text || '|' || coalesce(unified_stage,'') ) as row_key")
+                ->query(fn () => DailyMetric::query()
+                    ->selectRaw("report_date, unified_stage, stage_label, category_id, cnt, (report_date::text || '|' || coalesce(unified_stage,'') ) as row_key")
                 ->when($this->reportDate, fn ($q) => $q->whereDate('report_date', $this->reportDate)))
             ->columns([
-                TextColumn::make('report_date')->date('Y-m-d')->label('Дата'),
-                TextColumn::make('unified_stage')->label('Этап'),
+                    TextColumn::make('report_date')->date('Y-m-d')->label('Дата'),
+                    TextColumn::make('stage_label')->label('Этап'),
                 TextColumn::make('cnt')->numeric()->label('Кол-во'),
             ])
             ->filters([

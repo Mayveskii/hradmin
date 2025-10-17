@@ -30,12 +30,12 @@ class WeeklyReport extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn () => WeeklyMetric::query()
-                ->selectRaw("week_start, unified_stage, cnt, (week_start::text || '|' || coalesce(unified_stage,'') ) as row_key")
+                ->query(fn () => WeeklyMetric::query()
+                    ->selectRaw("week_start, unified_stage, stage_label, category_id, cnt, (week_start::text || '|' || coalesce(unified_stage,'') ) as row_key")
                 ->when($this->weekStart, fn ($q) => $q->whereDate('week_start', $this->weekStart)))
             ->columns([
-                TextColumn::make('week_start')->date('Y-m-d')->label('Неделя'),
-                TextColumn::make('unified_stage')->label('Этап'),
+                    TextColumn::make('week_start')->date('Y-m-d')->label('Неделя'),
+                    TextColumn::make('stage_label')->label('Этап'),
                 TextColumn::make('cnt')->numeric()->label('Кол-во'),
             ])
             ->filters([
