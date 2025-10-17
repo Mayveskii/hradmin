@@ -1,3 +1,22 @@
+# HR Admin
+
+## Проверка Bitrix REST (без jq)
+
+```bash
+WEBHOOK=$(awk -F= '/^B24_BASE_URL=/{print $2}' .env) && \
+curl --fail --globoff --compressed -sS -o /tmp/statuses.json "${WEBHOOK}crm.status.list.json" && \
+python3 -c 'import json; d=json.load(open("/tmp/statuses.json","rb")); res=d.get("result",d); items=res.get("items",res) if isinstance(res,dict) else res; out=[(x.get("STATUS_ID") or x.get("ID"), x.get("NAME") or x.get("VALUE") or "") for x in (items or []) if str(x.get("ENTITY_ID",""))[:10]=="DEAL_STAGE" and (x.get("STATUS_ID") or x.get("ID"))]; [print(f"{c}\t{n}") for c,n in out]'
+```
+
+## Кэш статусов
+- Ключ: `b24:statuses:v1`
+- TTL: 10–15 минут (`B24_STATUS_TTL_MIN`)
+- Фолбэк: последняя удачная выборка – `storage/app/private/statuses.json`
+
+## Флаги
+- `USE_ETL=false`
+- `USE_TRINO=false`
+
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
 <p align="center">

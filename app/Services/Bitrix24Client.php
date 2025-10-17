@@ -20,7 +20,14 @@ class Bitrix24Client
         $url = $this->baseUrl . ltrim($method, '/');
         $query = $this->token !== '' ? array_merge(['auth' => $this->token], $params) : $params;
 
-        $resp = Http::retry(3, 200)->get($url, $query)->throw();
+        $resp = Http::timeout(15)->retry(3, 250, throw: false)->get($url, $query);
+        if ($resp->failed()) {
+            return [
+                'error' => true,
+                'status' => $resp->status(),
+                'body' => $resp->json() ?? $resp->body(),
+            ];
+        }
         return $resp->json() ?? [];
     }
 
@@ -59,6 +66,39 @@ class Bitrix24Client
         return $this->get('batch.json', ['cmd' => $cmd]);
     }
 
+    public function logRun(string $name, callable $fn): array
+    {
+        $start = now();
+        $rows = 0;
+        $status = 'running';
+        $error = null;
+        try {
+            $result = $fn();
+            if (is_array($result)) {
+                $rows = is_countable($result) ? count($result) : ($result['total'] ?? 0);
+            }
+            $status = 'success';
+            return $result;
+        } catch (\Throwable $e) {
+            $status = 'failed';
+            $error = $e->getMessage();
+            throw $e;
+        } finally {
+            try {
+                \Illuminate\Support\Facades\DB::table('etl_job_runs')->insert([
+                    'job_name' => $name,
+                    'started_at' => $start,
+                    'finished_at' => now(),
+                    'status' => $status,
+                    'rows_processed' => $rows,
+                    'error' => $error,
+                ]);
+            } catch (\Throwable $e) {
+                // ignore logging errors
+            }
+        }
+    }
+
     public function listAllDeals(array $filter = [], int $pageSize = 50): \Generator
     {
         $start = 0;
@@ -68,6 +108,10 @@ class Bitrix24Client
                 'start' => $start,
                 'select' => ['ID','TITLE','ASSIGNED_BY_ID','STAGE_ID','CATEGORY_ID','UF_*','DATE_CREATE','DATE_MODIFY'],
             ]);
+            if (isset($response['error'])) {
+                yield $response;
+                break;
+            }
             
             $result = $response['result'] ?? [];
             if (is_array($result) && isset($result['items'])) {
@@ -108,6 +152,10 @@ class Bitrix24Client
             ];
 
             $response = $this->get('crm.stagehistory.list.json', $params);
+            if (isset($response['error'])) {
+                yield $response;
+                break;
+            }
             
             $result = $response['result'] ?? [];
             if (is_array($result) && isset($result['items'])) {
@@ -148,6 +196,10 @@ class Bitrix24Client
             $response = $this->get('user.get.json', [
                 'start' => $start,
             ]);
+            if (isset($response['error'])) {
+                yield $response;
+                break;
+            }
             
             $result = $response['result'] ?? [];
             if (is_array($result) && isset($result['items'])) {
@@ -175,6 +227,9 @@ class Bitrix24Client
         $response = $this->get('crm.status.list.json', [
             'filter' => ['ENTITY_ID' => $entityId]
         ]);
+        if (isset($response['error'])) {
+            return $response;
+        }
         
         $result = $response['result'] ?? [];
         if (is_array($result) && isset($result['items'])) {
@@ -182,6 +237,22 @@ class Bitrix24Client
         }
         
         return $result;
+    }
+
+    public function getAllStatuses(): array
+    {
+        $response = $this->get('crm.status.list.json');
+        if (isset($response['error'])) {
+            return $response;
+        }
+        $result = $response['result'] ?? [];
+        if (is_array($result) && isset($result['items'])) {
+            $result = $result['items'];
+        }
+        return array_values(array_filter($result, function ($x) {
+            $entity = (string)($x['ENTITY_ID'] ?? '');
+            return str_starts_with($entity, 'DEAL_STAGE');
+        }));
     }
 
     public function getDealCategories(): array

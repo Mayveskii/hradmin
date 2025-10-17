@@ -14,6 +14,8 @@ return [
     */
 
     'name' => env('APP_NAME', 'Laravel'),
+    'use_etl' => (bool) env('USE_ETL', false),
+    'use_trino' => (bool) env('USE_TRINO', false),
 
     /*
     |--------------------------------------------------------------------------
