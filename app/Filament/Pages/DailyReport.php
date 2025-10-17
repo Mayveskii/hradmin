@@ -4,23 +4,16 @@ namespace App\Filament\Pages;
 
 use App\Services\Bitrix24Client;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Collection;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
-use Filament\Tables;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Concerns\InteractsWithTable;
-use Filament\Tables\Contracts\HasTable;
-use Filament\Tables\Table;
 
-class DailyReport extends Page implements HasTable
+class DailyReport extends Page
 {
-    use InteractsWithTable;
     protected static ?string $navigationIcon = 'heroicon-o-calendar-days';
     protected static ?string $navigationLabel = 'Ежедневный отчёт';
     protected static ?string $title = 'Ежедневный отчёт';
-    protected static string $view = 'filament.pages.empty';
+    protected static string $view = 'filament.pages.daily';
 
     public ?string $reportDate = null;
     public ?string $responsibleId = null;
@@ -31,57 +24,23 @@ class DailyReport extends Page implements HasTable
         $this->reportDate = now()->toDateString();
     }
 
-    public function table(Table $table): Table
+    public function getRows(): array
     {
         $client = new Bitrix24Client();
         $statuses = Cache::get('b24:statuses:v1', []);
-
-        $items = $this->fetchDaily($client, $statuses);
-
-        return $table
-            ->records($items)
-            ->columns([
-                TextColumn::make('report_date')->label('Дата'),
-                TextColumn::make('stage_label')->label('Этап'),
-                TextColumn::make('cnt')->numeric()->label('Кол-во'),
-            ])
-            ->filters([
-                Tables\Filters\Filter::make('date')
-                    ->form([
-                        DatePicker::make('reportDate')->label('Дата')->default(fn () => $this->reportDate),
-                        Select::make('categoryId')->label('Воронка')->options($this->categoryOptions()),
-                        Select::make('responsibleId')->label('Ответственный')->options([]),
-                    ])
-                    ->query(function ($query, array $data) {
-                        // Фильтрация применяется при сборе данных; здесь заглушка для совместимости API таблицы
-                    }),
-            ])
-            ->defaultSort('report_date')
-            ->paginated(false);
+        return $this->fetchDaily($client, $statuses);
     }
 
-    public function getTableRecordKey($record): string
+    public function categoryOptions(): array
     {
-        if ($record === null) {
-            return 'null|' . (string) microtime(true);
-        }
-        if (is_array($record)) {
-            $rowKey = $record['row_key'] ?? null;
-            if ($rowKey !== null) {
-                return (string) $rowKey;
-            }
-            $date = (string) ($record['report_date'] ?? '');
-            $stage = (string) ($record['unified_stage'] ?? '');
-            return $date . '|' . $stage;
-        }
-        // Model / object
-        $rowKey = $record->row_key ?? null;
-        if ($rowKey !== null) {
-            return (string) $rowKey;
-        }
-        $date = (string) ($record->report_date ?? '');
-        $stage = (string) ($record->unified_stage ?? '');
-        return $date . '|' . $stage;
+        return [
+            '' => 'Все',
+            '0' => 'Общая',
+            '1' => 'Категория 1',
+            '3' => 'Категория 3',
+            '5' => 'Категория 5',
+            '7' => 'Категория 7',
+        ];
     }
 
     protected function fetchDaily(Bitrix24Client $client, array $statusMap): array
@@ -134,18 +93,6 @@ class DailyReport extends Page implements HasTable
         return $rows;
     }
 
-    protected function categoryOptions(): array
-    {
-        // Простая статика; можно дополнить живыми категориями из Bitrix при необходимости
-        return [
-            '' => 'Все',
-            '0' => 'Общая',
-            '1' => 'Категория 1',
-            '3' => 'Категория 3',
-            '5' => 'Категория 5',
-            '7' => 'Категория 7',
-        ];
-    }
 }
 
 

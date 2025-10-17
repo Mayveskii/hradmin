@@ -4,23 +4,16 @@ namespace App\Filament\Pages;
 
 use App\Services\Bitrix24Client;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Collection;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
-use Filament\Tables;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Concerns\InteractsWithTable;
-use Filament\Tables\Contracts\HasTable;
-use Filament\Tables\Table;
 
-class WeeklyReport extends Page implements HasTable
+class WeeklyReport extends Page
 {
-    use InteractsWithTable;
     protected static ?string $navigationIcon = 'heroicon-o-chart-bar';
     protected static ?string $navigationLabel = 'Еженедельный отчёт';
     protected static ?string $title = 'Еженедельный отчёт';
-    protected static string $view = 'filament.pages.empty';
+    protected static string $view = 'filament.pages.weekly';
 
     public ?string $weekStart = null;
     public ?string $responsibleId = null;
@@ -31,56 +24,23 @@ class WeeklyReport extends Page implements HasTable
         $this->weekStart = now()->startOfWeek()->toDateString();
     }
 
-    public function table(Table $table): Table
+    public function getRows(): array
     {
         $client = new Bitrix24Client();
         $statuses = Cache::get('b24:statuses:v1', []);
-
-        $items = $this->fetchWeekly($client, $statuses);
-
-        return $table
-            ->records($items)
-            ->columns([
-                TextColumn::make('week_start')->label('Неделя'),
-                TextColumn::make('stage_label')->label('Этап'),
-                TextColumn::make('cnt')->numeric()->label('Кол-во'),
-            ])
-            ->filters([
-                Tables\Filters\Filter::make('week')
-                    ->form([
-                        DatePicker::make('weekStart')->label('Неделя (дата начала)')->default(fn () => $this->weekStart),
-                        Select::make('categoryId')->label('Воронка')->options($this->categoryOptions()),
-                        Select::make('responsibleId')->label('Ответственный')->options([]),
-                    ])
-                    ->query(function ($query, array $data) {
-                        // Фильтрация применяется при сборе данных; заглушка
-                    }),
-            ])
-            ->defaultSort('week_start')
-            ->paginated(false);
+        return $this->fetchWeekly($client, $statuses);
     }
 
-    public function getTableRecordKey($record): string
+    public function categoryOptions(): array
     {
-        if ($record === null) {
-            return 'null|' . (string) microtime(true);
-        }
-        if (is_array($record)) {
-            $rowKey = $record['row_key'] ?? null;
-            if ($rowKey !== null) {
-                return (string) $rowKey;
-            }
-            $date = (string) ($record['week_start'] ?? '');
-            $stage = (string) ($record['unified_stage'] ?? '');
-            return $date . '|' . $stage;
-        }
-        $rowKey = $record->row_key ?? null;
-        if ($rowKey !== null) {
-            return (string) $rowKey;
-        }
-        $date = (string) ($record->week_start ?? '');
-        $stage = (string) ($record->unified_stage ?? '');
-        return $date . '|' . $stage;
+        return [
+            '' => 'Все',
+            '0' => 'Общая',
+            '1' => 'Категория 1',
+            '3' => 'Категория 3',
+            '5' => 'Категория 5',
+            '7' => 'Категория 7',
+        ];
     }
 
     protected function fetchWeekly(Bitrix24Client $client, array $statusMap): array
