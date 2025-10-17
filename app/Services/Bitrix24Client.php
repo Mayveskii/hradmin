@@ -222,6 +222,26 @@ class Bitrix24Client
         } while (true);
     }
 
+    public function getUsersForSelect(): array
+    {
+        $users = [];
+        foreach ($this->listAllUsers() as $page) {
+            if (isset($page['error'])) break;
+            $result = $page['result'] ?? [];
+            if (is_array($result) && isset($result['items'])) {
+                $result = $result['items'];
+            }
+            foreach ($result as $user) {
+                $id = $user['ID'] ?? null;
+                $name = trim(($user['NAME'] ?? '') . ' ' . ($user['LAST_NAME'] ?? ''));
+                if ($id) {
+                    $users[$id] = $name ?: "User #{$id}";
+                }
+            }
+        }
+        return $users;
+    }
+
     public function getStatuses(string $entityId): array
     {
         $response = $this->get('crm.status.list.json', [

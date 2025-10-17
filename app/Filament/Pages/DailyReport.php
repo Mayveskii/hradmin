@@ -4,11 +4,14 @@ namespace App\Filament\Pages;
 
 use App\Services\Bitrix24Client;
 use App\Models\DealStageSnapshot;
+use App\Exports\DailyReportExport;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
+use Filament\Actions\Action;
+use Maatwebsite\Excel\Facades\Excel;
 
 class DailyReport extends Page
 {
@@ -20,13 +23,54 @@ class DailyReport extends Page
     public ?string $reportDate = null;
     public ?string $responsibleId = null;
     public ?string $categoryId = null;
-    public bool $showModal = false;
-    public array $modalDeals = [];
-    public ?string $modalStage = null;
 
     public function mount(): void
     {
         $this->reportDate = now()->toDateString();
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('export')
+                ->label('Скачать Excel')
+                ->icon('heroicon-o-arrow-down-tray')
+                ->color('success')
+                ->action(function () {
+                    $data = $this->getRows();
+                    $filename = 'HR_Report_Daily_' . ($this->reportDate ?? now()->toDateString()) . '.xlsx';
+                    return Excel::download(new DailyReportExport($data, $this->reportDate ?? now()->toDateString()), $filename);
+                }),
+        ];
+    }
+
+    public function getFormSchema(): array
+    {
+        return [
+            DatePicker::make('reportDate')
+                ->label('Дата')
+                ->default(now()->toDateString())
+                ->reactive(),
+            Select::make('categoryId')
+                ->label('Воронка')
+                ->options($this->categoryOptions())
+                ->placeholder('Все')
+                ->reactive(),
+            Select::make('responsibleId')
+                ->label('Ответственный')
+                ->options($this->getUserOptions())
+                ->placeholder('Все')
+                ->searchable()
+                ->reactive(),
+        ];
+    }
+
+    protected function getUserOptions(): array
+    {
+        return Cache::remember('b24:users:select', now()->addHours(1), function () {
+            $client = new Bitrix24Client();
+            return $client->getUsersForSelect();
+        });
     }
 
     public function getRows(): array
@@ -94,6 +138,7 @@ class DailyReport extends Page
         $date = $this->reportDate ?? now()->toDateString();
         $hrFunnel = config('hr_funnel', []);
         $statusesCache = Cache::get('b24:statuses:v1', []);
+        $stageColors = config('stage_colors', []);
         
         // Читаем deal_id из snapshots
         $dealIds = DealStageSnapshot::whereDate('changed_at', $date)
@@ -112,6 +157,7 @@ class DailyReport extends Page
         // Получаем детали из Bitrix
         $client = new Bitrix24Client();
         $deals = [];
+        $baseUrl = rtrim(config('services.bitrix24.base_url', env('B24_BASE_URL', '')), '/');
         
         foreach (array_chunk($dealIds, 50) as $chunk) {
             $filter = ['ID' => $chunk];
@@ -122,11 +168,21 @@ class DailyReport extends Page
                     $result = $result['items'];
                 }
                 foreach ($result as $deal) {
+                    $dealId = $deal['ID'] ?? '';
+                    
+                    // Timeline: читаем все переходы для этой сделки
+                    $timeline = $this->getDealTimeline((int) $dealId, $hrFunnel, $statusesCache, $stageColors);
+                    
                     $deals[] = [
-                        'id' => (string) ($deal['ID'] ?? ''),
+                        'id' => (string) $dealId,
                         'title' => (string) ($deal['TITLE'] ?? ''),
                         'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
                         'created' => (string) ($deal['DATE_CREATE'] ?? ''),
+                        'phone' => (string) ($deal['PHONE'] ?? $deal['UF_CRM_PHONE'] ?? ''),
+                        'email' => (string) ($deal['EMAIL'] ?? $deal['UF_CRM_EMAIL'] ?? ''),
+                        'source' => (string) ($deal['SOURCE_ID'] ?? $deal['UF_CRM_SOURCE'] ?? 'Не указан'),
+                        'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
+                        'timeline' => $timeline,
                     ];
                 }
             }
@@ -136,6 +192,37 @@ class DailyReport extends Page
             'deals' => $deals,
             'stage' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
         ];
+    }
+
+    protected function getDealTimeline(int $dealId, array $hrFunnel, array $statusesCache, array $stageColors): array
+    {
+        $snapshots = DealStageSnapshot::where('deal_id', $dealId)
+            ->orderBy('changed_at', 'ASC')
+            ->get();
+
+        $timeline = [];
+        foreach ($snapshots as $snap) {
+            $stageId = $snap->stage_id;
+            $label = $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId);
+            
+            // Определяем цвет
+            $color = 'info';
+            foreach ($stageColors as $colorName => $stages) {
+                if (in_array($stageId, $stages)) {
+                    $color = $colorName;
+                    break;
+                }
+            }
+            
+            $timeline[] = [
+                'stage_id' => $stageId,
+                'label' => $label,
+                'changed_at' => $snap->changed_at->format('Y-m-d H:i'),
+                'color' => $color, // success, danger, warning, info
+            ];
+        }
+
+        return $timeline;
     }
 
 }

@@ -16,6 +16,8 @@ class Dashboard extends BaseDashboard
     public function getWidgets(): array
     {
         return [
+            \App\Filament\Widgets\HrKpiStatsWidget::class,
+            \App\Filament\Widgets\HrFunnelChart::class,
             DealsByStageChart::class,
             DealsTrendChart::class,
         ];
