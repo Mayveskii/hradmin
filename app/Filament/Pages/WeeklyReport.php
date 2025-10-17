@@ -91,17 +91,7 @@ class WeeklyReport extends Page
         return $rows;
     }
 
-    protected function categoryOptions(): array
-    {
-        return [
-            '' => 'Все',
-            '0' => 'Общая',
-            '1' => 'Категория 1',
-            '3' => 'Категория 3',
-            '5' => 'Категория 5',
-            '7' => 'Категория 7',
-        ];
-    }
+    
 }
 
 
