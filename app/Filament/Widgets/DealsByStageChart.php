@@ -3,8 +3,10 @@
 namespace App\Filament\Widgets;
 
 use App\Services\Bitrix24Client;
+use App\Models\DealStageSnapshot;
 use Filament\Widgets\ChartWidget;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class DealsByStageChart extends ChartWidget
 {
@@ -14,36 +16,29 @@ class DealsByStageChart extends ChartWidget
     protected function getData(): array
     {
         $data = Cache::remember('dash:by_stage:today', now()->addMinutes(5), function () {
-            $client = new Bitrix24Client();
-            $statuses = Cache::get('b24:statuses:v1', []);
+            $statusesCache = Cache::get('b24:statuses:v1', []);
+            $hrFunnel = config('hr_funnel', []);
             $date = now()->toDateString();
-            $filter = [
-                '>=DATE_CREATE' => $date . ' 00:00:00',
-                '<=DATE_CREATE' => $date . ' 23:59:59',
-            ];
-            $counts = [];
-            foreach ($client->listAllDeals($filter) as $page) {
-                if (isset($page['error'])) break;
-                $result = $page['result'] ?? [];
-                if (is_array($result) && isset($result['items'])) $result = $result['items'];
-                foreach ($result as $deal) {
-                    $stage = (string) ($deal['STAGE_ID'] ?? '');
-                    if ($stage === '') continue;
-                    $counts[$stage] = ($counts[$stage] ?? 0) + 1;
-                }
-            }
-            // map to labels
+
+            $results = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
+                ->whereDate('changed_at', $date)
+                ->groupBy('stage_id')
+                ->orderByDesc('cnt')
+                ->limit(15)
+                ->get();
+
             $labels = [];
             $values = [];
-            foreach ($counts as $stage => $cnt) {
-                $label = (string) ($statuses[$stage] ?? $stage);
+            foreach ($results as $row) {
+                $label = $hrFunnel[$row->stage_id] ?? ($statusesCache[$row->stage_id] ?? $row->stage_id);
                 // сократим длинные названия
                 if (mb_strlen($label) > 25) {
                     $label = mb_substr($label, 0, 22) . '...';
                 }
                 $labels[] = $label;
-                $values[] = $cnt;
+                $values[] = $row->cnt;
             }
+
             return [
                 'labels' => $labels,
                 'values' => $values,

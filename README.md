@@ -1,6 +1,37 @@
-# HR Admin
+# HR Admin — Детальная воронка HR
 
-## Проверка Bitrix REST (без jq)
+## Архитектура
+
+- **Источник данных:** Bitrix24 REST API (`crm.stagehistory.list`)
+- **Локальное хранилище:** PostgreSQL (`deal_stage_snapshots` — история переходов стадий)
+- **Синхронизация:** фоновый cron каждые 5 минут
+- **UI:** мгновенное чтение из БД (< 500ms), кэш страниц 2 мин
+- **Маппинг стадий:** `config/hr_funnel.php`
+
+## Команды
+
+### Первая синхронизация (full sync, последние 90 дней)
+```bash
+php artisan migrate
+php artisan app:sync-stage-history --full
+```
+
+### Инкрементальная синхронизация (каждые 5 минут через cron)
+```bash
+php artisan app:sync-stage-history
+```
+
+### Проверка синхронизации (drift %)
+```bash
+php artisan app:verify-sync --limit=100
+```
+
+### Статус синхронизации (JSON endpoint)
+```bash
+curl http://localhost:8000/admin/sync-status
+```
+
+## Проверка Bitrix REST (все статусы без jq)
 
 ```bash
 WEBHOOK=$(awk -F= '/^B24_BASE_URL=/{print $2}' .env) && \
@@ -8,14 +39,47 @@ curl --fail --globoff --compressed -sS -o /tmp/statuses.json "${WEBHOOK}crm.stat
 python3 -c 'import json; d=json.load(open("/tmp/statuses.json","rb")); res=d.get("result",d); items=res.get("items",res) if isinstance(res,dict) else res; out=[(x.get("STATUS_ID") or x.get("ID"), x.get("NAME") or x.get("VALUE") or "") for x in (items or []) if str(x.get("ENTITY_ID",""))[:10]=="DEAL_STAGE" and (x.get("STATUS_ID") or x.get("ID"))]; [print(f"{c}\t{n}") for c,n in out]'
 ```
 
-## Кэш статусов
-- Ключ: `b24:statuses:v1`
-- TTL: 10–15 минут (`B24_STATUS_TTL_MIN`)
-- Фолбэк: последняя удачная выборка – `storage/app/private/statuses.json`
+## Кэш
 
-## Флаги
-- `USE_ETL=false`
-- `USE_TRINO=false`
+### Статусы Bitrix
+- Ключ: `b24:statuses:v1`
+- TTL: 15 минут
+
+### Страницы отчётов
+- Daily: `daily_report:{date}:{category}:{responsible}` — 2 мин
+- Weekly: `weekly_report:{week_start}:{category}:{responsible}` — 2 мин
+
+### Виджеты Dashboard
+- `dash:by_stage:today` — 5 мин
+- `dash:trend:7d` — 5 мин
+
+## Cron (Laravel Scheduler)
+
+```bash
+* * * * * cd /path/to/project && php artisan schedule:run >> /dev/null 2>&1
+```
+
+Запускает:
+- `app:sync-stage-history` каждые 5 минут
+
+## Флаги .env
+
+```env
+USE_ETL=false
+USE_TRINO=false
+B24_BASE_URL=https://your.bitrix24.ru/rest/123/xxx/
+B24_STATUS_TTL_MIN=15
+CACHE_STORE=redis  # или database
+```
+
+## Приёмка
+
+✓ UI загружается < 500ms (данные из БД)
+✓ Клик по строке → модал с детальными сделками < 2s
+✓ Фоновый sync работает каждые 5 минут (логи в `etl_job_runs`)
+✓ `php artisan app:verify-sync` показывает drift < 1%
+✓ Отчёт показывает все этапы воронки HR с человекочитаемыми названиями
+✓ Один кандидат учитывается на каждом этапе, который он прошёл за день
 
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 

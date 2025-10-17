@@ -3,7 +3,9 @@
 namespace App\Filament\Pages;
 
 use App\Services\Bitrix24Client;
+use App\Models\DealStageSnapshot;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
@@ -29,9 +31,15 @@ class DailyReport extends Page
 
     public function getRows(): array
     {
-        $client = new Bitrix24Client();
-        $statuses = Cache::get('b24:statuses:v1', []);
-        return $this->fetchDaily($client, $statuses);
+        $date = $this->reportDate ?? now()->toDateString();
+        $cacheKey = "daily_report:{$date}:{$this->categoryId}:{$this->responsibleId}";
+        
+        return Cache::remember($cacheKey, now()->addMinutes(2), function () use ($date) {
+            $statusesCache = Cache::get('b24:statuses:v1', []);
+            $hrFunnel = config('hr_funnel', []);
+            
+            return $this->fetchDaily($date, $statusesCache, $hrFunnel);
+        });
     }
 
     public function categoryOptions(): array
@@ -46,121 +54,87 @@ class DailyReport extends Page
         ];
     }
 
-    protected function fetchDaily(Bitrix24Client $client, array $statusMap): array
+    protected function fetchDaily(string $date, array $statusesCache, array $hrFunnel): array
     {
-        // Простейшая агрегация за выбранную дату по текущему STAGE_ID
-        $date = $this->reportDate ?? now()->toDateString();
-        // Фильтры Bitrix по дате создания как пример; при необходимости заменить на историю стадий
-        $filter = [
-            '>=DATE_CREATE' => $date . ' 00:00:00',
-            '<=DATE_CREATE' => $date . ' 23:59:59',
-        ];
-        if ($this->categoryId !== null && $this->categoryId !== '') {
-            $filter['CATEGORY_ID'] = (int) $this->categoryId;
-        }
-        if ($this->responsibleId !== null && $this->responsibleId !== '') {
-            $filter['ASSIGNED_BY_ID'] = (int) $this->responsibleId;
-        }
+        // Читаем из deal_stage_snapshots (локальная БД)
+        $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
+            ->whereDate('changed_at', $date)
+            ->groupBy('stage_id');
 
-        $counts = [];
-        foreach ($client->listAllDeals($filter) as $page) {
-            if (isset($page['error'])) {
-                break;
-            }
-            $result = $page['result'] ?? [];
-            if (is_array($result) && isset($result['items'])) {
-                $result = $result['items'];
-            }
-            foreach ($result as $deal) {
-                $stage = (string) ($deal['STAGE_ID'] ?? '');
-                if ($stage === '') continue;
-                $counts[$stage] = ($counts[$stage] ?? 0) + 1;
-            }
-        }
+        $results = $query->get();
 
-        // Если по выбранной дате пусто — повторим без даты (текущие сделки), чтобы не показывать пустой экран
-        if (empty($counts)) {
-            $fallbackFilter = [];
-            if ($this->categoryId !== null && $this->categoryId !== '') {
-                $fallbackFilter['CATEGORY_ID'] = (int) $this->categoryId;
-            }
-            if ($this->responsibleId !== null && $this->responsibleId !== '') {
-                $fallbackFilter['ASSIGNED_BY_ID'] = (int) $this->responsibleId;
-            }
-            foreach ($client->listAllDeals($fallbackFilter) as $page) {
-                if (isset($page['error'])) {
-                    break;
-                }
-                $result = $page['result'] ?? [];
-                if (is_array($result) && isset($result['items'])) {
-                    $result = $result['items'];
-                }
-                foreach ($result as $deal) {
-                    $stage = (string) ($deal['STAGE_ID'] ?? '');
-                    if ($stage === '') continue;
-                    $counts[$stage] = ($counts[$stage] ?? 0) + 1;
-                }
-            }
+        if ($results->isEmpty()) {
+            return [];
         }
 
         $rows = [];
-        foreach ($counts as $stage => $cnt) {
+        foreach ($results as $row) {
+            $stageId = $row->stage_id;
+            $label = $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId);
+            
             $rows[] = [
                 'report_date' => $date,
-                'unified_stage' => $stage,
-                'stage_label' => (string) ($statusMap[$stage] ?? $stage),
-                'category_id' => $this->categoryId,
-                'cnt' => $cnt,
-                'row_key' => $date . '|' . $stage,
+                'unified_stage' => $stageId,
+                'stage_label' => $label,
+                'category_id' => null,
+                'cnt' => $row->cnt,
+                'row_key' => $date . '|' . $stageId,
             ];
         }
-        // Стабильная сортировка по названию этапа
+
         usort($rows, function ($a, $b) {
             return strcmp($a['stage_label'], $b['stage_label']);
         });
+
         return $rows;
     }
 
     public function openStage(string $stageId): array
     {
-        $client = new Bitrix24Client();
-        $statuses = Cache::get('b24:statuses:v1', []);
         $date = $this->reportDate ?? now()->toDateString();
-        $filter = [
-            'STAGE_ID' => $stageId,
-            '>=DATE_CREATE' => $date . ' 00:00:00',
-            '<=DATE_CREATE' => $date . ' 23:59:59',
-        ];
-        if ($this->categoryId !== null && $this->categoryId !== '') {
-            $filter['CATEGORY_ID'] = (int) $this->categoryId;
-        }
-        if ($this->responsibleId !== null && $this->responsibleId !== '') {
-            $filter['ASSIGNED_BY_ID'] = (int) $this->responsibleId;
+        $hrFunnel = config('hr_funnel', []);
+        $statusesCache = Cache::get('b24:statuses:v1', []);
+        
+        // Читаем deal_id из snapshots
+        $dealIds = DealStageSnapshot::whereDate('changed_at', $date)
+            ->where('stage_id', $stageId)
+            ->limit(200)
+            ->pluck('deal_id')
+            ->toArray();
+
+        if (empty($dealIds)) {
+            return [
+                'deals' => [],
+                'stage' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
+            ];
         }
 
+        // Получаем детали из Bitrix
+        $client = new Bitrix24Client();
         $deals = [];
-        foreach ($client->listAllDeals($filter) as $page) {
-            if (isset($page['error'])) {
-                break;
-            }
-            $result = $page['result'] ?? [];
-            if (is_array($result) && isset($result['items'])) {
-                $result = $result['items'];
-            }
-            foreach ($result as $deal) {
-                $deals[] = [
-                    'id' => (string) ($deal['ID'] ?? ''),
-                    'title' => (string) ($deal['TITLE'] ?? ''),
-                    'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
-                    'created' => (string) ($deal['DATE_CREATE'] ?? ''),
-                ];
-                if (count($deals) >= 200) break 2;
+        
+        foreach (array_chunk($dealIds, 50) as $chunk) {
+            $filter = ['ID' => $chunk];
+            foreach ($client->listAllDeals($filter) as $page) {
+                if (isset($page['error'])) break;
+                $result = $page['result'] ?? [];
+                if (is_array($result) && isset($result['items'])) {
+                    $result = $result['items'];
+                }
+                foreach ($result as $deal) {
+                    $deals[] = [
+                        'id' => (string) ($deal['ID'] ?? ''),
+                        'title' => (string) ($deal['TITLE'] ?? ''),
+                        'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
+                        'created' => (string) ($deal['DATE_CREATE'] ?? ''),
+                    ];
+                }
             }
         }
         
         return [
             'deals' => $deals,
-            'stage' => (string) ($statuses[$stageId] ?? $stageId),
+            'stage' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
         ];
     }
 

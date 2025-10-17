@@ -3,7 +3,9 @@
 namespace App\Filament\Pages;
 
 use App\Services\Bitrix24Client;
+use App\Models\DealStageSnapshot;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
@@ -29,9 +31,15 @@ class WeeklyReport extends Page
 
     public function getRows(): array
     {
-        $client = new Bitrix24Client();
-        $statuses = Cache::get('b24:statuses:v1', []);
-        return $this->fetchWeekly($client, $statuses);
+        $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
+        $cacheKey = "weekly_report:{$weekStart}:{$this->categoryId}:{$this->responsibleId}";
+        
+        return Cache::remember($cacheKey, now()->addMinutes(2), function () use ($weekStart) {
+            $statusesCache = Cache::get('b24:statuses:v1', []);
+            $hrFunnel = config('hr_funnel', []);
+            
+            return $this->fetchWeekly($weekStart, $statusesCache, $hrFunnel);
+        });
     }
 
     public function categoryOptions(): array
@@ -46,95 +54,91 @@ class WeeklyReport extends Page
         ];
     }
 
-    protected function fetchWeekly(Bitrix24Client $client, array $statusMap): array
+    protected function fetchWeekly(string $weekStart, array $statusesCache, array $hrFunnel): array
     {
-        $start = \Illuminate\Support\Carbon::parse($this->weekStart ?? now())->startOfWeek();
+        $start = \Illuminate\Support\Carbon::parse($weekStart)->startOfWeek();
         $end = (clone $start)->endOfWeek();
-        $filter = [
-            '>=DATE_CREATE' => $start->toDateString() . ' 00:00:00',
-            '<=DATE_CREATE' => $end->toDateString() . ' 23:59:59',
-        ];
-        if ($this->categoryId !== null && $this->categoryId !== '') {
-            $filter['CATEGORY_ID'] = (int) $this->categoryId;
-        }
-        if ($this->responsibleId !== null && $this->responsibleId !== '') {
-            $filter['ASSIGNED_BY_ID'] = (int) $this->responsibleId;
-        }
 
-        $counts = [];
-        foreach ($client->listAllDeals($filter) as $page) {
-            if (isset($page['error'])) {
-                break;
-            }
-            $result = $page['result'] ?? [];
-            if (is_array($result) && isset($result['items'])) {
-                $result = $result['items'];
-            }
-            foreach ($result as $deal) {
-                $stage = (string) ($deal['STAGE_ID'] ?? '');
-                if ($stage === '') continue;
-                $counts[$stage] = ($counts[$stage] ?? 0) + 1;
-            }
+        // Читаем из deal_stage_snapshots (локальная БД)
+        $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
+            ->whereBetween('changed_at', [$start, $end])
+            ->groupBy('stage_id');
+
+        $results = $query->get();
+
+        if ($results->isEmpty()) {
+            return [];
         }
 
         $rows = [];
-        foreach ($counts as $stage => $cnt) {
+        foreach ($results as $row) {
+            $stageId = $row->stage_id;
+            $label = $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId);
+            
             $rows[] = [
                 'week_start' => $start->toDateString(),
-                'unified_stage' => $stage,
-                'stage_label' => (string) ($statusMap[$stage] ?? $stage),
-                'category_id' => $this->categoryId,
-                'cnt' => $cnt,
-                'row_key' => $start->toDateString() . '|' . $stage,
+                'unified_stage' => $stageId,
+                'stage_label' => $label,
+                'category_id' => null,
+                'cnt' => $row->cnt,
+                'row_key' => $start->toDateString() . '|' . $stageId,
             ];
         }
+
         usort($rows, function ($a, $b) {
             return strcmp($a['stage_label'], $b['stage_label']);
         });
+
         return $rows;
     }
 
     public function openStage(string $stageId): array
     {
-        $client = new Bitrix24Client();
-        $statuses = Cache::get('b24:statuses:v1', []);
         $start = \Illuminate\Support\Carbon::parse($this->weekStart ?? now())->startOfWeek();
         $end = (clone $start)->endOfWeek();
-        $filter = [
-            'STAGE_ID' => $stageId,
-            '>=DATE_CREATE' => $start->toDateString() . ' 00:00:00',
-            '<=DATE_CREATE' => $end->toDateString() . ' 23:59:59',
-        ];
-        if ($this->categoryId !== null && $this->categoryId !== '') {
-            $filter['CATEGORY_ID'] = (int) $this->categoryId;
-        }
-        if ($this->responsibleId !== null && $this->responsibleId !== '') {
-            $filter['ASSIGNED_BY_ID'] = (int) $this->responsibleId;
+        $hrFunnel = config('hr_funnel', []);
+        $statusesCache = Cache::get('b24:statuses:v1', []);
+        
+        // Читаем deal_id из snapshots
+        $dealIds = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+            ->where('stage_id', $stageId)
+            ->limit(200)
+            ->pluck('deal_id')
+            ->toArray();
+
+        if (empty($dealIds)) {
+            return [
+                'deals' => [],
+                'stage' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
+            ];
         }
 
+        // Получаем детали из Bitrix
+        $client = new Bitrix24Client();
         $deals = [];
-        foreach ($client->listAllDeals($filter) as $page) {
-            if (isset($page['error'])) {
-                break;
-            }
-            $result = $page['result'] ?? [];
-            if (is_array($result) && isset($result['items'])) {
-                $result = $result['items'];
-            }
-            foreach ($result as $deal) {
-                $deals[] = [
-                    'id' => (string) ($deal['ID'] ?? ''),
-                    'title' => (string) ($deal['TITLE'] ?? ''),
-                    'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
-                    'created' => (string) ($deal['DATE_CREATE'] ?? ''),
-                ];
-                if (count($deals) >= 200) break 2;
+        
+        foreach (array_chunk($dealIds, 50) as $chunk) {
+            $filter = ['ID' => $chunk];
+            foreach ($client->listAllDeals($filter) as $page) {
+                if (isset($page['error'])) break;
+                $result = $page['result'] ?? [];
+                if (is_array($result) && isset($result['items'])) {
+                    $result = $result['items'];
+                }
+                foreach ($result as $deal) {
+                    $deals[] = [
+                        'id' => (string) ($deal['ID'] ?? ''),
+                        'title' => (string) ($deal['TITLE'] ?? ''),
+                        'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
+                        'created' => (string) ($deal['DATE_CREATE'] ?? ''),
+                    ];
+                }
             }
         }
         
         return [
             'deals' => $deals,
-            'stage' => (string) ($statuses[$stageId] ?? $stageId),
+            'stage' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
         ];
     }
 }
