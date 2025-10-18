@@ -71,6 +71,7 @@ class DailyReport extends Page
         return DealStageSnapshot::select('assigned_by_id', 'assigned_by_name')
             ->whereNotNull('assigned_by_id')
             ->whereNotNull('assigned_by_name')
+            ->where('assigned_by_name', '!=', '')
             ->distinct()
             ->pluck('assigned_by_name', 'assigned_by_id')
             ->toArray();
