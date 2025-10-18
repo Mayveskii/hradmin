@@ -26,12 +26,23 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
         
         foreach ($this->data as $date => $dayData) {
             foreach ($dayData as $stageId => $stageData) {
-                $collection->push([
-                    'date' => $date,
-                    'stage' => $stageData['name'],
-                    'count' => $stageData['count'],
-                    'percentage' => $stageData['percentage'] . '%',
-                ]);
+                // Проверяем тип данных и обрабатываем соответственно
+                if (is_array($stageData)) {
+                    $collection->push([
+                        'date' => $date,
+                        'stage' => $stageData['name'] ?? $stageId,
+                        'count' => $stageData['count'] ?? 0,
+                        'percentage' => ($stageData['percentage'] ?? 0) . '%',
+                    ]);
+                } else {
+                    // Если stageData - строка, используем её как название этапа
+                    $collection->push([
+                        'date' => $date,
+                        'stage' => $stageData,
+                        'count' => 0,
+                        'percentage' => '0%',
+                    ]);
+                }
             }
         }
         
