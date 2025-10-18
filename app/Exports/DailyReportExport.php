@@ -71,8 +71,24 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
         return [
             AfterSheet::class => function(AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
-                $sheet->getRowDimension(1)->setOutlineLevel(1);
-                $sheet->groupRows(2, count($this->data) + 1, true);
+                $currentStage = '';
+                $startRow = 2;
+                
+                foreach ($this->data as $index => $row) {
+                    $rowNumber = $index + 2;
+                    
+                    if ($currentStage !== $row['stage']) {
+                        if ($currentStage !== '') {
+                            $sheet->groupRows($startRow, $rowNumber - 1, true);
+                        }
+                        $currentStage = $row['stage'];
+                        $startRow = $rowNumber;
+                    }
+                }
+                
+                if ($currentStage !== '') {
+                    $sheet->groupRows($startRow, count($this->data) + 1, true);
+                }
             },
         ];
     }
