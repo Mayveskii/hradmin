@@ -20,7 +20,7 @@ class WeeklyReportPdf
     {
         $html = $this->generateHtml();
         
-        return PDF::loadHtml($html)
+        return app('dompdf.wrapper')->loadHtml($html)
             ->setPaper('A4', 'landscape')
             ->setOptions([
                 'defaultFont' => 'DejaVu Sans',
