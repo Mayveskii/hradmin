@@ -71,6 +71,47 @@
     @keydown.window.arrowdown.prevent="showModal && nextDeal()"
     @keydown.window.enter.prevent="showModal && searchDeals()">
 
+    {{-- Фильтры --}}
+    <x-filament::card>
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 p-6">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Дата отчёта</label>
+                <input type="date" 
+                       wire:model.live="reportDate" 
+                       class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Ответственный</label>
+                <select wire:model.live="responsibleId" 
+                        class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white">
+                    <option value="">Все</option>
+                    @foreach($this->getUserOptions() as $id => $name)
+                        <option value="{{ $id }}">{{ $name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Категория</label>
+                <select wire:model.live="categoryId" 
+                        class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white">
+                    <option value="">Все</option>
+                    @foreach($this->getCategoryOptions() as $id => $name)
+                        <option value="{{ $id }}">{{ $name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="flex items-end">
+                <button wire:click="resetFilters" 
+                        class="w-full px-4 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                    </svg>
+                    Сбросить
+                </button>
+            </div>
+        </div>
+    </x-filament::card>
+
     {{-- Таблица --}}
     <x-filament::card>
         <div class="overflow-x-auto">

@@ -7,6 +7,8 @@ use App\Models\DealStageSnapshot;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Filament\Pages\Page;
+use App\Exports\WeeklyReportExport;
+use Maatwebsite\Excel\Facades\Excel;
 
 class WeeklyReport extends Page
 {
@@ -20,6 +22,27 @@ class WeeklyReport extends Page
     public function mount(): void
     {
         $this->weekStart = request()->query('weekStart', now()->startOfWeek()->toDateString());
+    }
+    
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('export')
+                ->label('📥 Скачать Excel')
+                ->action('exportExcel')
+                ->color('success')
+                ->icon('heroicon-o-arrow-down-tray'),
+        ];
+    }
+    
+    public function exportExcel()
+    {
+        $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
+        $data = $this->getRows();
+        
+        $filename = 'HR_Report_Weekly_' . $weekStart . '.xlsx';
+        
+        return Excel::download(new WeeklyReportExport($data, $weekStart), $filename);
     }
 
     public function getRows(): array
@@ -113,7 +136,7 @@ class WeeklyReport extends Page
                 'title' => $dealData->deal_title ?? 'Сделка #' . $dealId,
                 'assigned' => (string) ($dealData->assigned_by_id ?? ''),
                 'responsible' => $dealData->assigned_by_name ?? '',
-                'responsible_url' => $dealData->assigned_by_id ? 'https://danila-master.bitrix24.ru/company/personal/user/' . $dealData->assigned_by_id . '/' : '',
+                'responsible_url' => $dealData->assigned_by_id ? rtrim(config('services.bitrix24.profile_base_url', config('services.bitrix24.base_url')), '/') . '/company/personal/user/' . $dealData->assigned_by_id . '/' : '',
                 'created' => '',
                 'phone' => $dealData->deal_phone ?? '',
                 'email' => $dealData->deal_email ?? '',

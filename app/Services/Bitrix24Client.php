@@ -20,7 +20,13 @@ class Bitrix24Client
         $url = $this->baseUrl . ltrim($method, '/');
         $query = $this->token !== '' ? array_merge(['auth' => $this->token], $params) : $params;
 
+        $startTime = microtime(true);
         $resp = Http::timeout(15)->retry(3, 250, throw: false)->get($url, $query);
+        $duration = round((microtime(true) - $startTime) * 1000);
+        
+        // Логируем метрики API
+        $this->logApiUsage($method, $url, $duration, $resp->status(), $resp->failed());
+        
         if ($resp->failed()) {
             return [
                 'error' => true,
@@ -29,6 +35,23 @@ class Bitrix24Client
             ];
         }
         return $resp->json() ?? [];
+    }
+    
+    private function logApiUsage(string $method, string $endpoint, int $duration, int $statusCode, bool $isError): void
+    {
+        try {
+            \App\Models\ApiUsageMetric::create([
+                'method' => $method,
+                'endpoint' => $endpoint,
+                'duration_ms' => $duration,
+                'status_code' => $statusCode,
+                'is_error' => $isError,
+                'error_message' => $isError ? 'HTTP ' . $statusCode : null,
+                'created_at' => now(),
+            ]);
+        } catch (\Exception $e) {
+            // Игнорируем ошибки логирования, чтобы не нарушать основной функционал
+        }
     }
 
     // Backfill примеры: сделки и история стадий

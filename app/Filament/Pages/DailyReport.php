@@ -7,6 +7,8 @@ use App\Models\DealStageSnapshot;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Filament\Pages\Page;
+use App\Exports\DailyReportExport;
+use Maatwebsite\Excel\Facades\Excel;
 
 class DailyReport extends Page
 {
@@ -16,31 +18,121 @@ class DailyReport extends Page
     protected static string $view = 'filament.pages.daily';
 
     public ?string $reportDate = null;
+    public ?string $responsibleId = null;
+    public ?string $categoryId = null;
 
     public function mount(): void
     {
         $this->reportDate = request()->query('reportDate', now()->toDateString());
+        $this->responsibleId = request()->query('responsibleId', '');
+        $this->categoryId = request()->query('categoryId', '');
+    }
+    
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('export')
+                ->label('📥 Скачать Excel')
+                ->action('exportExcel')
+                ->color('success')
+                ->icon('heroicon-o-arrow-down-tray'),
+        ];
+    }
+    
+    public function exportExcel()
+    {
+        $date = $this->reportDate ?? now()->toDateString();
+        $data = $this->getRows();
+        
+        $filename = 'HR_Report_Daily_' . $date . '.xlsx';
+        
+        return Excel::download(new DailyReportExport($data, $date), $filename);
+    }
+    
+    public function getUserOptions(): array
+    {
+        return DealStageSnapshot::select('assigned_by_id', 'assigned_by_name')
+            ->whereNotNull('assigned_by_id')
+            ->whereNotNull('assigned_by_name')
+            ->distinct()
+            ->pluck('assigned_by_name', 'assigned_by_id')
+            ->toArray();
+    }
+    
+    public function getCategoryOptions(): array
+    {
+        return DealStageSnapshot::select('category_id')
+            ->whereNotNull('category_id')
+            ->distinct()
+            ->pluck('category_id', 'category_id')
+            ->toArray();
+    }
+    
+    public function resetFilters(): void
+    {
+        $this->responsibleId = '';
+        $this->categoryId = '';
+    }
+    
+    private function getSourceName(?string $sourceId): ?string
+    {
+        if (!$sourceId) {
+            return null;
+        }
+        
+        $sourcesCache = Cache::get('b24:sources:v1', []);
+        
+        if (empty($sourcesCache)) {
+            // Получаем справочник источников из Bitrix24
+            $client = new Bitrix24Client();
+            $response = $client->get('crm.status.list', [
+                'filter' => ['ENTITY_ID' => 'SOURCE']
+            ]);
+            
+            if (isset($response['result'])) {
+                $sources = [];
+                foreach ($response['result'] as $source) {
+                    $sources[$source['STATUS_ID']] = $source['NAME'];
+                }
+                Cache::put('b24:sources:v1', $sources, now()->addMinutes(15));
+                $sourcesCache = $sources;
+            }
+        }
+        
+        return $sourcesCache[$sourceId] ?? null;
     }
 
     public function getRows(): array
     {
         $date = $this->reportDate ?? now()->toDateString();
-        $cacheKey = "daily_report:{$date}";
+        $responsibleId = $this->responsibleId ?? '';
+        $categoryId = $this->categoryId ?? '';
+        $cacheKey = "daily_report:{$date}:{$responsibleId}:{$categoryId}";
         
-        return Cache::remember($cacheKey, now()->addMinutes(2), function () use ($date) {
+        return Cache::remember($cacheKey, now()->addMinutes(2), function () use ($date, $responsibleId, $categoryId) {
             $statusesCache = Cache::get('b24:statuses:v1', []);
             $hrFunnel = config('hr_funnel', []);
             
-            return $this->fetchDaily($date, $statusesCache, $hrFunnel);
+            return $this->fetchDaily($date, $statusesCache, $hrFunnel, $responsibleId, $categoryId);
         });
     }
 
-    protected function fetchDaily(string $date, array $statusesCache, array $hrFunnel): array
+    protected function fetchDaily(string $date, array $statusesCache, array $hrFunnel, string $responsibleId = '', string $categoryId = ''): array
     {
         // Читаем из deal_stage_snapshots (локальная БД)
         $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
-            ->whereDate('changed_at', $date)
-            ->groupBy('stage_id');
+            ->whereDate('changed_at', $date);
+            
+        // Применяем фильтры
+        if (!empty($responsibleId)) {
+            $query->where('assigned_by_id', $responsibleId);
+        }
+        
+        if (!empty($categoryId)) {
+            $query->where('category_id', $categoryId);
+        }
+        
+        $query->groupBy('stage_id');
 
         $results = $query->get();
 
@@ -109,11 +201,11 @@ class DailyReport extends Page
                 'title' => $dealData->deal_title ?? 'Сделка #' . $dealId,
                 'assigned' => (string) ($dealData->assigned_by_id ?? ''),
                 'responsible' => $dealData->assigned_by_name ?? '',
-                'responsible_url' => $dealData->assigned_by_id ? 'https://danila-master.bitrix24.ru/company/personal/user/' . $dealData->assigned_by_id . '/' : '',
+                'responsible_url' => $dealData->assigned_by_id ? rtrim(config('services.bitrix24.profile_base_url', config('services.bitrix24.base_url')), '/') . '/company/personal/user/' . $dealData->assigned_by_id . '/' : '',
                 'created' => '',
                 'phone' => $dealData->deal_phone ?? '',
                 'email' => $dealData->deal_email ?? '',
-                'source' => $dealData->source_description ?? 'Не указан',
+                'source' => $this->getSourceName($dealData->source_id) ?? ($dealData->source_description ?? 'Не указан'),
                 'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
                 'progress' => $this->calculateProgress(count($timeline)),
                 'timeline' => $timeline,

@@ -20,6 +20,7 @@ class DealStageSnapshot extends Model
         'assigned_by_name',
         'category_id',
         'source_description',
+        'source_id',
     ];
 
     protected $casts = [

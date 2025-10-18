@@ -158,7 +158,7 @@ class SyncStageHistory extends Command
                 try {
                         $response = $client->get($method, [
                             'filter' => ['ID' => $chunk],
-                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION']
+                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'SOURCE_ID']
                         ]);
                     
                     $this->info("Ответ API: " . json_encode($response, JSON_UNESCAPED_UNICODE));
@@ -199,13 +199,14 @@ class SyncStageHistory extends Command
                         $contactIds[] = $deal['CONTACT_ID'] ?? null;
                         
                         // Сохраняем базовые данные сразу
-                        DealStageSnapshot::where('deal_id', $dealId)
-                            ->update([
-                                'deal_title' => $deal['TITLE'] ?? '',
-                                'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
-                                'category_id' => $deal['CATEGORY_ID'] ?? null,
-                                'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
-                            ]);
+                            DealStageSnapshot::where('deal_id', $dealId)
+                                ->update([
+                                    'deal_title' => $deal['TITLE'] ?? '',
+                                    'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
+                                    'category_id' => $deal['CATEGORY_ID'] ?? null,
+                                    'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
+                                    'source_id' => $deal['SOURCE_ID'] ?? null,
+                                ]);
                     }
                     
                     // БАТЧ-ЗАПРОСЫ: получаем всех пользователей и контакты ОДНИМ ЗАПРОСОМ
