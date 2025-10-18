@@ -107,7 +107,7 @@ class WeeklyReport extends Page
         }
 
         // Подсчитываем холодный поиск (сделки без ФИО)
-        $coldSearchCount = DealStageSnapshot::whereBetween('changed_at', [$weekStart, $weekEnd])
+        $coldSearchCount = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
             ->where(function($q) {
                 $q->whereNull('deal_title')
                   ->orWhere('deal_title', 'LIKE', 'Сделка #%');
@@ -117,12 +117,12 @@ class WeeklyReport extends Page
 
         if ($coldSearchCount > 0) {
             $rows[] = [
-                'week_start' => $weekStart,
+                'week_start' => $start->toDateString(),
                 'unified_stage' => 'COLD_SEARCH',
                 'stage_label' => '🧊 Холодный поиск',
                 'category_id' => null,
                 'cnt' => $coldSearchCount,
-                'row_key' => $weekStart . '|COLD_SEARCH',
+                'row_key' => $start->toDateString() . '|COLD_SEARCH',
             ];
         }
 
