@@ -87,38 +87,41 @@ class DailyReport extends Page
             
         $options = ['Все' => ''];
         
+        // Получаем названия категорий из Bitrix24
+        $categoriesCache = $this->getCategoriesFromBitrix24();
+        
         foreach ($categories as $categoryId) {
-            $categoryName = $this->getCategoryName($categoryId);
+            $categoryName = $categoriesCache[$categoryId] ?? "Категория #{$categoryId}";
             $options[$categoryName] = $categoryId;
         }
         
         return $options;
     }
     
-    private function getCategoryName(?string $categoryId): string
+    private function getCategoriesFromBitrix24(): array
     {
-        if (!$categoryId) {
-            return 'Не указана';
-        }
-        
         $categoriesCache = Cache::get('b24:categories:v1', []);
         
         if (empty($categoriesCache)) {
-            // Получаем справочник категорий из Bitrix24
-            $client = new Bitrix24Client();
-            $response = $client->get('crm.dealcategory.list');
-            
-            if (isset($response['result'])) {
-                $categories = [];
-                foreach ($response['result'] as $category) {
-                    $categories[$category['ID']] = $category['NAME'];
+            try {
+                $client = new Bitrix24Client();
+                $response = $client->get('crm.dealcategory.list');
+                
+                if (isset($response['result'])) {
+                    $categories = [];
+                    foreach ($response['result'] as $category) {
+                        $categories[$category['ID']] = $category['NAME'];
+                    }
+                    Cache::put('b24:categories:v1', $categories, now()->addMinutes(15));
+                    $categoriesCache = $categories;
                 }
-                Cache::put('b24:categories:v1', $categories, now()->addMinutes(15));
-                $categoriesCache = $categories;
+            } catch (\Exception $e) {
+                // Если API недоступен, возвращаем пустой массив
+                $categoriesCache = [];
             }
         }
         
-        return $categoriesCache[$categoryId] ?? "Категория #{$categoryId}";
+        return $categoriesCache;
     }
     
     public function resetFilters(): void
