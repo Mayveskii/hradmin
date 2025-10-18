@@ -81,7 +81,7 @@ class SyncStageHistory extends Command
                 }
 
                 if (!empty($batch)) {
-                    // Upsert: insert new or update synced_at
+                    // Простая логика - обновляем synced_at для существующих записей
                     foreach ($batch as $row) {
                         DealStageSnapshot::updateOrCreate(
                             [
@@ -163,7 +163,7 @@ class SyncStageHistory extends Command
                 try {
                     $response = $client->get($method, [
                         'filter' => ['ID' => $chunk],
-                        'select' => ['ID', 'TITLE', 'PHONE', 'EMAIL', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION']
+                        'select' => ['ID', 'TITLE', 'PHONE', 'EMAIL', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'UF_CRM_PHONE', 'UF_CRM_EMAIL']
                     ]);
                     
                     $this->info("Ответ API: " . json_encode($response, JSON_UNESCAPED_UNICODE));
@@ -192,12 +192,12 @@ class SyncStageHistory extends Command
                         
                         $this->info("Обновляем сделку $dealId: " . ($deal['TITLE'] ?? 'Без названия'));
                         
-                        // Обновляем детали сделки в БД
+                        // Обновляем детали сделки в БД (только те поля что приходят из API)
                         DealStageSnapshot::where('deal_id', $dealId)
                             ->update([
                                 'deal_title' => $deal['TITLE'] ?? '',
-                                'deal_phone' => $deal['PHONE'][0]['VALUE'] ?? $deal['UF_CRM_PHONE'] ?? '',
-                                'deal_email' => $deal['EMAIL'][0]['VALUE'] ?? $deal['UF_CRM_EMAIL'] ?? '',
+                                'deal_phone' => '', // Поле не приходит из API
+                                'deal_email' => '', // Поле не приходит из API  
                                 'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
                                 'category_id' => $deal['CATEGORY_ID'] ?? null,
                                 'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
