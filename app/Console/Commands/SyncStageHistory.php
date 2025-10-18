@@ -91,8 +91,8 @@ class SyncStageHistory extends Command
                     $this->info("Processed batch: {$totalProcessed} records");
                 }
 
-                // Rate limiting: 500ms pause between batches (безопасно для API)
-                usleep(500000);
+                // Динамический rate limiting с обработкой ошибок
+                $this->handleRateLimit();
             }
 
             $finishTime = now();
@@ -164,6 +164,13 @@ class SyncStageHistory extends Command
                     $this->info("Ответ API: " . json_encode($response, JSON_UNESCAPED_UNICODE));
                     
                     if (isset($response['error'])) {
+                        $errorCode = $response['error']['error'] ?? '';
+                        if ($errorCode === 'RATE_LIMIT_EXCEEDED') {
+                            $this->logApiError('RATE_LIMIT_EXCEEDED', 'Превышен лимит запросов');
+                            $this->warn("Превышен лимит API, увеличиваем паузу");
+                            usleep(2000000); // 2 секунды при превышении лимитов
+                            continue;
+                        }
                         $this->error("Ошибка API: " . json_encode($response['error']));
                         continue;
                     }
@@ -262,8 +269,48 @@ class SyncStageHistory extends Command
                 $this->error("Не удалось получить данные ни одним методом для chunk");
             }
             
-                usleep(500000); // Увеличиваем паузу до 500ms для безопасности
+                $this->handleRateLimit(); // Динамический rate limiting
         }
+    }
+    
+    private function handleRateLimit(): void
+    {
+        // Базовая пауза 500ms (безопасно для 2 req/sec)
+        $baseDelay = 500000; // 500ms
+        
+        // Проверяем последние ошибки API
+        $recentErrors = Cache::get('b24:recent_errors', []);
+        $now = now();
+        
+        // Если были ошибки лимитов в последние 5 минут, увеличиваем паузу
+        $rateLimitErrors = array_filter($recentErrors, function($error) use ($now) {
+            return $error['type'] === 'RATE_LIMIT_EXCEEDED' && 
+                   $now->diffInMinutes($error['time']) < 5;
+        });
+        
+        if (count($rateLimitErrors) > 0) {
+            $baseDelay *= 2; // Удваиваем паузу при ошибках лимитов
+            $this->warn("Обнаружены ошибки лимитов, увеличиваем паузу до " . ($baseDelay / 1000) . "ms");
+        }
+        
+        usleep($baseDelay);
+        
+        // Очищаем старые ошибки (старше 10 минут)
+        $recentErrors = array_filter($recentErrors, function($error) use ($now) {
+            return $now->diffInMinutes($error['time']) < 10;
+        });
+        Cache::put('b24:recent_errors', $recentErrors, 600);
+    }
+    
+    private function logApiError(string $type, string $message): void
+    {
+        $errors = Cache::get('b24:recent_errors', []);
+        $errors[] = [
+            'type' => $type,
+            'message' => $message,
+            'time' => now()
+        ];
+        Cache::put('b24:recent_errors', $errors, 600);
     }
 }
 

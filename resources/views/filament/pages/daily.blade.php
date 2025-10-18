@@ -177,7 +177,12 @@
                             </div>
                             <div>
                                 <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Ответственный</dt>
-                                <dd class="mt-1 text-sm text-gray-900 dark:text-white" x-text="currentDeal.responsible"></dd>
+                                <dd class="mt-1 text-sm">
+                                    <a :href="currentDeal.responsible_url" 
+                                       target="_blank" 
+                                       class="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 underline font-medium"
+                                       x-text="currentDeal.responsible"></a>
+                                </dd>
                             </div>
                         </dl>
                         
