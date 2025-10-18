@@ -4,6 +4,8 @@
         showHelp: false,
         showShortcuts: false,
         deals: [],
+        filteredDeals: [],
+        searchQuery: '',
         stageName: '',
         currentDealIndex: 0,
         activeTab: 'info',
@@ -11,15 +13,17 @@
         openStage(stageLabel) {
             $wire.openStage(stageLabel).then(data => {
                 this.deals = data.deals;
+                this.filteredDeals = data.deals;
                 this.stageName = data.stageName;
                 this.currentDealIndex = 0;
+                this.searchQuery = '';
                 this.showModal = true;
                 this.activeTab = 'info';
             });
         },
         
         nextDeal() {
-            if (this.currentDealIndex < this.deals.length - 1) {
+            if (this.currentDealIndex < this.filteredDeals.length - 1) {
                 this.currentDealIndex++;
             }
         },
@@ -31,7 +35,25 @@
         },
         
         get currentDeal() {
-            return this.deals[this.currentDealIndex] || {};
+            return this.filteredDeals[this.currentDealIndex] || {};
+        },
+        
+        searchDeals() {
+            if (!this.searchQuery.trim()) {
+                this.filteredDeals = this.deals;
+                this.currentDealIndex = 0;
+                return;
+            }
+            
+            const query = this.searchQuery.toLowerCase();
+            this.filteredDeals = this.deals.filter(deal => 
+                deal.title?.toLowerCase().includes(query) ||
+                deal.phone?.toLowerCase().includes(query) ||
+                deal.email?.toLowerCase().includes(query) ||
+                deal.id?.toString().includes(query) ||
+                deal.responsible?.toLowerCase().includes(query)
+            );
+            this.currentDealIndex = 0;
         },
         
         copyDealInfo(deal) {
@@ -41,10 +63,13 @@
             });
         }
     }"
-    @keydown.window.escape="showModal = false; showFilters = false; showShortcuts = false"
+    @keydown.window.escape="showModal = false; showFilters = false; showShortcuts = false; searchQuery = ''"
     @keydown.window.n.prevent="showModal && nextDeal()"
     @keydown.window.l.prevent="showModal && prevDeal()"
-    @keydown.window.shift./.prevent="showShortcuts = !showShortcuts">
+    @keydown.window.shift./.prevent="showShortcuts = !showShortcuts"
+    @keydown.window.arrowup.prevent="showModal && prevDeal()"
+    @keydown.window.arrowdown.prevent="showModal && nextDeal()"
+    @keydown.window.enter.prevent="showModal && searchDeals()">
 
     {{-- Таблица --}}
     <x-filament::card>
@@ -103,17 +128,17 @@
         {{-- Modal content --}}
         <div class="relative min-h-screen flex items-center justify-center p-4">
             <div @click.stop 
-                 class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-hidden"
+                 class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-6xl w-full max-h-[90vh] overflow-hidden"
                  x-transition:enter="transform transition ease-out duration-300"
                  x-transition:enter-start="scale-95 opacity-0"
                  x-transition:enter-end="scale-100 opacity-100">
                 
                 {{-- Header --}}
                 <div class="flex items-center justify-between p-6 border-b dark:border-white/10">
-                    <div>
-                        <h2 class="text-xl font-bold text-gray-900 dark:text-white" x-text="stageName"></h2>
-                        <p class="text-sm text-gray-500 dark:text-gray-400">
-                            Сделка <span x-text="currentDealIndex + 1"></span> из <span x-text="deals.length"></span>
+                    <div class="flex-1">
+                        <h2 class="text-2xl font-bold text-gray-900 dark:text-white" x-text="stageName"></h2>
+                        <p class="text-base text-gray-500 dark:text-gray-400">
+                            Сделка <span x-text="currentDealIndex + 1"></span> из <span x-text="filteredDeals.length"></span>
                         </p>
                     </div>
                     <button @click="showModal = false" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
@@ -123,66 +148,131 @@
                     </button>
                 </div>
                 
+                {{-- Search Bar --}}
+                <div class="px-6 py-4 border-b dark:border-white/10 bg-gray-50 dark:bg-gray-700/50">
+                    <div class="relative">
+                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                            </svg>
+                        </div>
+                        <input type="text" 
+                               x-model="searchQuery" 
+                               @input="searchDeals()"
+                               placeholder="Поиск по имени, телефону, email, ID..."
+                               class="block w-full pl-10 pr-3 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-transparent text-base">
+                        <div x-show="searchQuery" class="absolute inset-y-0 right-0 pr-3 flex items-center">
+                            <button @click="searchQuery = ''; searchDeals()" class="text-gray-400 hover:text-gray-600">
+                                <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                
                 {{-- Tabs --}}
                 <div class="flex border-b dark:border-white/10">
                     <button @click="activeTab = 'info'" 
                             :class="activeTab === 'info' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500'"
-                            class="px-6 py-3 font-medium text-sm">
+                            class="px-6 py-4 font-medium text-base">
                         📋 Информация
                     </button>
                     <button @click="activeTab = 'timeline'" 
                             :class="activeTab === 'timeline' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500'"
-                            class="px-6 py-3 font-medium text-sm">
+                            class="px-6 py-4 font-medium text-base">
                         ⏱️ Timeline
                     </button>
                     <button @click="activeTab = 'actions'" 
                             :class="activeTab === 'actions' ? 'border-b-2 border-blue-500 text-blue-600' : 'text-gray-500'"
-                            class="px-6 py-3 font-medium text-sm">
+                            class="px-6 py-4 font-medium text-base">
                         ⚡ Действия
                     </button>
                 </div>
                 
                 {{-- Content --}}
-                <div class="p-6 overflow-y-auto max-h-[60vh]">
+                <div class="p-8 overflow-y-auto max-h-[60vh]">
                     {{-- Tab: Информация --}}
                     <div x-show="activeTab === 'info'">
-                        <dl class="grid grid-cols-2 gap-4">
-                            <div>
-                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Сделка</dt>
-                                <dd class="mt-1 text-sm text-gray-900 dark:text-white" x-text="currentDeal.title"></dd>
+                        <dl class="grid grid-cols-2 gap-6">
+                            <div class="flex items-start space-x-3">
+                                <div class="flex-shrink-0">
+                                    <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <dt class="text-base font-medium text-gray-500 dark:text-gray-400">Сделка</dt>
+                                    <dd class="mt-1 text-lg text-gray-900 dark:text-white font-semibold" x-text="currentDeal.title"></dd>
+                                </div>
                             </div>
-                            <div>
-                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">ID</dt>
-                                <dd class="mt-1 text-sm text-gray-900 dark:text-white" x-text="currentDeal.id"></dd>
+                            <div class="flex items-start space-x-3">
+                                <div class="flex-shrink-0">
+                                    <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <dt class="text-base font-medium text-gray-500 dark:text-gray-400">ID</dt>
+                                    <dd class="mt-1 text-lg text-gray-900 dark:text-white font-mono" x-text="currentDeal.id"></dd>
+                                </div>
                             </div>
-                            <div>
-                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Телефон</dt>
-                                <dd class="mt-1 text-sm">
-                                    <a :href="'tel:' + currentDeal.phone" 
-                                       x-text="currentDeal.phone"
-                                       class="text-blue-600 hover:underline"></a>
-                                </dd>
+                            <div class="flex items-start space-x-3">
+                                <div class="flex-shrink-0">
+                                    <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <dt class="text-base font-medium text-gray-500 dark:text-gray-400">Телефон</dt>
+                                    <dd class="mt-1 text-lg">
+                                        <a :href="'tel:' + currentDeal.phone" 
+                                           x-text="currentDeal.phone"
+                                           class="text-blue-600 hover:underline font-medium"></a>
+                                    </dd>
+                                </div>
                             </div>
-                            <div>
-                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Email</dt>
-                                <dd class="mt-1 text-sm">
-                                    <a :href="'mailto:' + currentDeal.email" 
-                                       x-text="currentDeal.email"
-                                       class="text-blue-600 hover:underline"></a>
-                                </dd>
+                            <div class="flex items-start space-x-3">
+                                <div class="flex-shrink-0">
+                                    <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 4.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <dt class="text-base font-medium text-gray-500 dark:text-gray-400">Email</dt>
+                                    <dd class="mt-1 text-lg">
+                                        <a :href="'mailto:' + currentDeal.email" 
+                                           x-text="currentDeal.email"
+                                           class="text-blue-600 hover:underline font-medium"></a>
+                                    </dd>
+                                </div>
                             </div>
-                            <div>
-                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Источник</dt>
-                                <dd class="mt-1 text-sm text-gray-900 dark:text-white" x-text="currentDeal.source"></dd>
+                            <div class="flex items-start space-x-3">
+                                <div class="flex-shrink-0">
+                                    <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <dt class="text-base font-medium text-gray-500 dark:text-gray-400">Источник</dt>
+                                    <dd class="mt-1 text-lg text-gray-900 dark:text-white" x-text="currentDeal.source"></dd>
+                                </div>
                             </div>
-                            <div>
-                                <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Ответственный</dt>
-                                <dd class="mt-1 text-sm">
-                                    <a :href="currentDeal.responsible_url" 
-                                       target="_blank" 
-                                       class="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 underline font-medium"
-                                       x-text="currentDeal.responsible"></a>
-                                </dd>
+                            <div class="flex items-start space-x-3">
+                                <div class="flex-shrink-0">
+                                    <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <dt class="text-base font-medium text-gray-500 dark:text-gray-400">Ответственный</dt>
+                                    <dd class="mt-1 text-lg">
+                                        <a :href="currentDeal.responsible_url" 
+                                           target="_blank" 
+                                           class="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 underline font-semibold"
+                                           x-text="currentDeal.responsible"></a>
+                                    </dd>
+                                </div>
                             </div>
                         </dl>
                         
