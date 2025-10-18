@@ -113,7 +113,7 @@ class WeeklyReport extends Page
                 'title' => $dealData->deal_title ?? 'Сделка #' . $dealId,
                 'assigned' => (string) ($dealData->assigned_by_id ?? ''),
                 'responsible' => $dealData->assigned_by_name ?? '',
-                'responsible_url' => $dealData->assigned_by_id ? $baseUrl . '/company/personal/user/' . $dealData->assigned_by_id . '/' : '',
+                'responsible_url' => $dealData->assigned_by_id ? 'https://danila-master.bitrix24.ru/company/personal/user/' . $dealData->assigned_by_id . '/' : '',
                 'created' => '',
                 'phone' => $dealData->deal_phone ?? '',
                 'email' => $dealData->deal_email ?? '',
