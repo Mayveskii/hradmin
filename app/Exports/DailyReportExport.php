@@ -6,10 +6,11 @@ use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
+use Maatwebsite\Excel\Concerns\WithGrouping;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Illuminate\Support\Collection;
 
-class DailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths
+class DailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithGrouping
 {
     protected array $data;
     protected string $date;
@@ -61,6 +62,13 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
             'B' => 30,
             'C' => 15,
             'D' => 20,
+        ];
+    }
+    
+    public function grouping(): array
+    {
+        return [
+            'B' => 'stage', // Группировка по этапам
         ];
     }
 }
