@@ -144,30 +144,77 @@ class SyncStageHistory extends Command
     
     private function syncDealDetails(Bitrix24Client $client, array $dealIds): void
     {
+        $this->info("Синхронизируем детали для " . count($dealIds) . " сделок");
+        
         foreach (array_chunk($dealIds, 50) as $chunk) {
-            $filter = ['ID' => $chunk];
-            foreach ($client->listAllDeals($filter) as $page) {
-                if (isset($page['error'])) break;
-                $result = $page['result'] ?? [];
-                if (is_array($result) && isset($result['items'])) {
-                    $result = $result['items'];
-                }
-                foreach ($result as $deal) {
-                    $dealId = $deal['ID'] ?? '';
-                    if (!$dealId) continue;
+            $this->info("Обрабатываем chunk из " . count($chunk) . " сделок");
+            
+            // Пробуем разные методы API
+            $methods = [
+                'crm.deal.list',
+                'crm.deal.get', 
+                'crm.deal.fields'
+            ];
+            
+            $success = false;
+            foreach ($methods as $method) {
+                $this->info("Пробуем метод: $method");
+                
+                try {
+                    $response = $client->get($method, [
+                        'filter' => ['ID' => $chunk],
+                        'select' => ['ID', 'TITLE', 'PHONE', 'EMAIL', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION']
+                    ]);
                     
-                    // Обновляем детали сделки в БД
-                    DealStageSnapshot::where('deal_id', $dealId)
-                        ->update([
-                            'deal_title' => $deal['TITLE'] ?? '',
-                            'deal_phone' => $deal['PHONE'][0]['VALUE'] ?? $deal['UF_CRM_PHONE'] ?? '',
-                            'deal_email' => $deal['EMAIL'][0]['VALUE'] ?? $deal['UF_CRM_EMAIL'] ?? '',
-                            'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
-                            'category_id' => $deal['CATEGORY_ID'] ?? null,
-                            'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
-                        ]);
+                    $this->info("Ответ API: " . json_encode($response, JSON_UNESCAPED_UNICODE));
+                    
+                    if (isset($response['error'])) {
+                        $this->error("Ошибка API: " . json_encode($response['error']));
+                        continue;
+                    }
+                    
+                    $result = $response['result'] ?? [];
+                    if (is_array($result) && isset($result['items'])) {
+                        $result = $result['items'];
+                    }
+                    
+                    if (empty($result)) {
+                        $this->warn("Пустой результат для метода $method");
+                        continue;
+                    }
+                    
+                    $this->info("Получено " . count($result) . " сделок");
+                    $success = true;
+                    
+                    foreach ($result as $deal) {
+                        $dealId = $deal['ID'] ?? '';
+                        if (!$dealId) continue;
+                        
+                        $this->info("Обновляем сделку $dealId: " . ($deal['TITLE'] ?? 'Без названия'));
+                        
+                        // Обновляем детали сделки в БД
+                        DealStageSnapshot::where('deal_id', $dealId)
+                            ->update([
+                                'deal_title' => $deal['TITLE'] ?? '',
+                                'deal_phone' => $deal['PHONE'][0]['VALUE'] ?? $deal['UF_CRM_PHONE'] ?? '',
+                                'deal_email' => $deal['EMAIL'][0]['VALUE'] ?? $deal['UF_CRM_EMAIL'] ?? '',
+                                'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
+                                'category_id' => $deal['CATEGORY_ID'] ?? null,
+                                'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
+                            ]);
+                    }
+                    break; // Успешно, выходим из цикла методов
+                    
+                } catch (\Throwable $e) {
+                    $this->error("Исключение для метода $method: " . $e->getMessage());
+                    continue;
                 }
             }
+            
+            if (!$success) {
+                $this->error("Не удалось получить данные ни одним методом для chunk");
+            }
+            
             usleep(250000); // Rate limiting
         }
     }
