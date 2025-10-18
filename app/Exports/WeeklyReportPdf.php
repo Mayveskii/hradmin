@@ -26,6 +26,8 @@ class WeeklyReportPdf
                 'defaultFont' => 'DejaVu Sans',
                 'isRemoteEnabled' => true,
                 'isHtml5ParserEnabled' => true,
+                'defaultMediaType' => 'print',
+                'isPhpEnabled' => true,
             ]);
     }
 
