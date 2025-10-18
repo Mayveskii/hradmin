@@ -4,12 +4,9 @@ namespace App\Filament\Pages;
 
 use App\Services\Bitrix24Client;
 use App\Models\DealStageSnapshot;
-use App\Exports\WeeklyReportExport;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Filament\Pages\Page;
-use Filament\Actions\Action;
-use Maatwebsite\Excel\Facades\Excel;
 
 class WeeklyReport extends Page
 {
@@ -19,56 +16,16 @@ class WeeklyReport extends Page
     protected static string $view = 'filament.pages.weekly';
 
     public ?string $weekStart = null;
-    public ?string $responsibleId = null;
-    public ?string $categoryId = null;
-    public bool $showFilters = false;
 
     public function mount(): void
     {
         $this->weekStart = request()->query('weekStart', now()->startOfWeek()->toDateString());
-        $this->categoryId = request()->query('categoryId', '');
-        $this->responsibleId = request()->query('responsibleId', '');
-    }
-
-    protected function getHeaderActions(): array
-    {
-        return [
-            Action::make('export')
-                ->label('Скачать Excel')
-                ->icon('heroicon-o-arrow-down-tray')
-                ->color('success')
-                ->action(function () {
-                    return $this->exportExcel();
-                }),
-        ];
-    }
-
-    public function exportExcel()
-    {
-        $data = $this->getRows();
-        $filename = 'HR_Report_Weekly_' . ($this->weekStart ?? now()->startOfWeek()->toDateString()) . '.xlsx';
-        return Excel::download(new WeeklyReportExport($data, $this->weekStart ?? now()->startOfWeek()->toDateString()), $filename);
-    }
-
-    public function resetFilters(): void
-    {
-        $this->weekStart = now()->startOfWeek()->toDateString();
-        $this->categoryId = '';
-        $this->responsibleId = '';
-    }
-
-    protected function getUserOptions(): array
-    {
-        return Cache::remember('b24:users:select', now()->addHours(1), function () {
-            $client = new Bitrix24Client();
-            return $client->getUsersForSelect();
-        });
     }
 
     public function getRows(): array
     {
         $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
-        $cacheKey = "weekly_report:{$weekStart}:{$this->categoryId}:{$this->responsibleId}";
+        $cacheKey = "weekly_report:{$weekStart}";
         
         return Cache::remember($cacheKey, now()->addMinutes(2), function () use ($weekStart) {
             $statusesCache = Cache::get('b24:statuses:v1', []);
@@ -76,18 +33,6 @@ class WeeklyReport extends Page
             
             return $this->fetchWeekly($weekStart, $statusesCache, $hrFunnel);
         });
-    }
-
-    public function categoryOptions(): array
-    {
-        return [
-            '' => 'Все',
-            '0' => 'Общая',
-            '1' => 'Категория 1',
-            '3' => 'Категория 3',
-            '5' => 'Категория 5',
-            '7' => 'Категория 7',
-        ];
     }
 
     protected function fetchWeekly(string $weekStart, array $statusesCache, array $hrFunnel): array
@@ -150,41 +95,45 @@ class WeeklyReport extends Page
             ];
         }
 
-        // Получаем детали из Bitrix
-        $client = new Bitrix24Client();
-        $deals = [];
-        $baseUrl = rtrim(config('services.bitrix24.base_url', env('B24_BASE_URL', '')), '/');
-        
-        foreach (array_chunk($dealIds, 50) as $chunk) {
-            $filter = ['ID' => $chunk];
-            foreach ($client->listAllDeals($filter) as $page) {
-                if (isset($page['error'])) break;
-                $result = $page['result'] ?? [];
-                if (is_array($result) && isset($result['items'])) {
-                    $result = $result['items'];
-                }
-                foreach ($result as $deal) {
-                    $dealId = $deal['ID'] ?? '';
-                    
-                    // Timeline: читаем все переходы для этой сделки
-                    $timeline = $this->getDealTimeline((int) $dealId, $hrFunnel, $statusesCache, $stageColors);
-                    
-                    $deals[] = [
-                        'id' => (string) $dealId,
-                        'title' => (string) ($deal['TITLE'] ?? ''),
-                        'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
-                        'responsible' => (string) ($deal['ASSIGNED_BY_NAME'] ?? ''),
-                        'created' => (string) ($deal['DATE_CREATE'] ?? ''),
-                        'phone' => (string) ($deal['PHONE'][0]['VALUE'] ?? $deal['UF_CRM_PHONE'] ?? ''),
-                        'email' => (string) ($deal['EMAIL'][0]['VALUE'] ?? $deal['UF_CRM_EMAIL'] ?? ''),
-                        'source' => (string) ($deal['SOURCE_DESCRIPTION'] ?? 'Не указан'),
-                        'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
-                        'progress' => $this->calculateProgress(count($timeline)),
-                        'timeline' => $timeline,
-                    ];
+        // Кешируем запрос к Bitrix24 на 5 минут
+        $cacheKey = "deals_details:" . md5(implode(',', $dealIds));
+        $deals = Cache::remember($cacheKey, now()->addMinutes(5), function() use ($dealIds, $hrFunnel, $statusesCache, $stageColors) {
+            $client = new Bitrix24Client();
+            $deals = [];
+            $baseUrl = rtrim(config('services.bitrix24.base_url', env('B24_BASE_URL', '')), '/');
+            
+            foreach (array_chunk($dealIds, 50) as $chunk) {
+                $filter = ['ID' => $chunk];
+                foreach ($client->listAllDeals($filter) as $page) {
+                    if (isset($page['error'])) break;
+                    $result = $page['result'] ?? [];
+                    if (is_array($result) && isset($result['items'])) {
+                        $result = $result['items'];
+                    }
+                    foreach ($result as $deal) {
+                        $dealId = $deal['ID'] ?? '';
+                        
+                        // Timeline: читаем все переходы для этой сделки
+                        $timeline = $this->getDealTimeline((int) $dealId, $hrFunnel, $statusesCache, $stageColors);
+                        
+                        $deals[] = [
+                            'id' => (string) $dealId,
+                            'title' => (string) ($deal['TITLE'] ?? ''),
+                            'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
+                            'responsible' => (string) ($deal['ASSIGNED_BY_NAME'] ?? ''),
+                            'created' => (string) ($deal['DATE_CREATE'] ?? ''),
+                            'phone' => (string) ($deal['PHONE'][0]['VALUE'] ?? $deal['UF_CRM_PHONE'] ?? ''),
+                            'email' => (string) ($deal['EMAIL'][0]['VALUE'] ?? $deal['UF_CRM_EMAIL'] ?? ''),
+                            'source' => (string) ($deal['SOURCE_DESCRIPTION'] ?? 'Не указан'),
+                            'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
+                            'progress' => $this->calculateProgress(count($timeline)),
+                            'timeline' => $timeline,
+                        ];
+                    }
                 }
             }
-        }
+            return $deals;
+        });
         
         return [
             'deals' => $deals,

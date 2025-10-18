@@ -1,7 +1,6 @@
 <x-filament-panels::page>
 <div x-data="{
         showModal: false,
-        showFilters: @entangle('showFilters'),
         showHelp: false,
         showShortcuts: false,
         deals: [],
@@ -45,119 +44,7 @@
     @keydown.window.escape="showModal = false; showFilters = false; showShortcuts = false"
     @keydown.window.n.prevent="showModal && nextDeal()"
     @keydown.window.l.prevent="showModal && prevDeal()"
-    @keydown.window.f.prevent="showFilters = !showFilters"
-    @keydown.window.e.prevent="$wire.exportExcel()"
     @keydown.window.shift./.prevent="showShortcuts = !showShortcuts">
-    {{-- Фильтры (Desktop) --}}
-    <div class="mb-4 hidden lg:block">
-        <x-filament::card>
-            <div class="grid grid-cols-3 gap-4">
-                <div>
-                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Начало недели</label>
-                    <input type="date" 
-                           wire:model.live="weekStart"
-                           class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white" />
-                </div>
-                
-                <div>
-                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Воронка</label>
-                    <select wire:model.live="categoryId" 
-                            class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white">
-                        <option value="">Все</option>
-                        <option value="0">Общая</option>
-                        <option value="1">Категория 1</option>
-                        <option value="3">Категория 3</option>
-                        <option value="5">Категория 5</option>
-                        <option value="7">Категория 7</option>
-                    </select>
-                </div>
-                
-                <div>
-                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Ответственный</label>
-                    <select wire:model.live="responsibleId" 
-                            class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white">
-                        <option value="">Все</option>
-                        @foreach($this->getUserOptions() as $id => $name)
-                            <option value="{{ $id }}">{{ $name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-            </div>
-            <div class="mt-4">
-                <button wire:click="resetFilters" 
-                        class="text-sm text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200">
-                    ↻ Сбросить фильтры
-                </button>
-            </div>
-        </x-filament::card>
-    </div>
-
-    {{-- Кнопка фильтров (Mobile) --}}
-    <div class="mb-4 lg:hidden">
-        <button @click="showFilters = true" class="fi-btn fi-btn-size-md fi-color-gray w-full">
-            <span class="fi-btn-label">Фильтры</span>
-        </button>
-    </div>
-
-    {{-- Drawer фильтров (Mobile) --}}
-    <div x-show="showFilters" 
-         x-cloak
-         @click.self="showFilters = false"
-         class="fixed inset-0 z-40 lg:hidden">
-        <div class="fixed inset-0 bg-black/50"></div>
-        <div class="fixed inset-y-0 right-0 w-80 bg-white dark:bg-gray-900 shadow-xl overflow-y-auto"
-             x-transition:enter="transform transition ease-out duration-300"
-             x-transition:enter-start="translate-x-full"
-             x-transition:enter-end="translate-x-0"
-             x-transition:leave="transform transition ease-in duration-200"
-             x-transition:leave-start="translate-x-0"
-             x-transition:leave-end="translate-x-full">
-            <div class="p-6 space-y-4">
-                <div class="flex items-center justify-between mb-4">
-                    <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Фильтры</h2>
-                    <button @click="showFilters = false" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                    </button>
-                </div>
-                
-                <div>
-                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Начало недели</label>
-                    <input type="date" 
-                           wire:model.live="weekStart"
-                           class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white" />
-                </div>
-                
-                <div>
-                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Воронка</label>
-                    <select wire:model.live="categoryId" 
-                            class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white">
-                        <option value="">Все</option>
-                        <option value="0">Общая</option>
-                        <option value="1">Категория 1</option>
-                        <option value="3">Категория 3</option>
-                        <option value="5">Категория 5</option>
-                        <option value="7">Категория 7</option>
-                    </select>
-                </div>
-                
-                <div>
-                    <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Ответственный</label>
-                    <select wire:model.live="responsibleId" 
-                            class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white">
-                        <option value="">Все</option>
-                        @foreach($this->getUserOptions() as $id => $name)
-                            <option value="{{ $id }}">{{ $name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                
-                <button wire:click="resetFilters" 
-                        class="w-full text-sm text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200 p-2 border border-gray-300 dark:border-gray-600 rounded-lg">
-                    ↻ Сбросить фильтры
-                </button>
-            </div>
-        </div>
-    </div>
 
     {{-- Таблица --}}
     <x-filament::card>
@@ -391,17 +278,10 @@
             <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">N</kbd> - Следующая сделка</li>
             <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">L</kbd> - Предыдущая сделка</li>
             <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">ESC</kbd> - Закрыть</li>
-            <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">F</kbd> - Фильтры</li>
-            <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">E</kbd> - Экспорт Excel</li>
             <li><kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded">?</kbd> - Эта подсказка</li>
         </ul>
     </div>
 
-    {{-- FAB кнопка экспорта (мобильные) --}}
-    <button @click="$wire.exportExcel()"
-            class="lg:hidden fixed bottom-4 right-4 w-14 h-14 bg-blue-600 text-white rounded-full shadow-lg flex items-center justify-center z-40 hover:bg-blue-700">
-        📥
-    </button>
 
 </div>
 </x-filament-panels::page>
