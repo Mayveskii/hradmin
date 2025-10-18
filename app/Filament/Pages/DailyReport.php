@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Filament\Pages\Page;
 use Filament\Actions\Action;
 use App\Exports\DailyReportExport;
+use App\Exports\DailyReportPdf;
 use Maatwebsite\Excel\Facades\Excel;
 
 class DailyReport extends Page
@@ -37,6 +38,11 @@ class DailyReport extends Page
                 ->action('exportExcel')
                 ->color('success')
                 ->icon('heroicon-o-arrow-down-tray'),
+            Action::make('exportPdf')
+                ->label('📄 Скачать PDF')
+                ->action('exportPdf')
+                ->color('info')
+                ->icon('heroicon-o-document-text'),
         ];
     }
     
@@ -48,6 +54,18 @@ class DailyReport extends Page
         $filename = 'HR_Report_Daily_' . $date . '.xlsx';
         
         return Excel::download(new DailyReportExport($data, $date), $filename);
+    }
+    
+    public function exportPdf()
+    {
+        $date = $this->reportDate ?? now()->toDateString();
+        $data = $this->getRows();
+        
+        $filename = 'HR_Report_Daily_' . $date . '.pdf';
+        
+        $pdf = new DailyReportPdf($data, $date);
+        
+        return $pdf->generate()->download($filename);
     }
     
     public function getUserOptions(): array

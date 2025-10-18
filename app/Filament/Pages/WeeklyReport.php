@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Filament\Pages\Page;
 use Filament\Actions\Action;
 use App\Exports\WeeklyReportExport;
+use App\Exports\WeeklyReportPdf;
 use Maatwebsite\Excel\Facades\Excel;
 
 class WeeklyReport extends Page
@@ -33,6 +34,11 @@ class WeeklyReport extends Page
                 ->action('exportExcel')
                 ->color('success')
                 ->icon('heroicon-o-arrow-down-tray'),
+            Action::make('exportPdf')
+                ->label('📄 Скачать PDF')
+                ->action('exportPdf')
+                ->color('info')
+                ->icon('heroicon-o-document-text'),
         ];
     }
     
@@ -44,6 +50,18 @@ class WeeklyReport extends Page
         $filename = 'HR_Report_Weekly_' . $weekStart . '.xlsx';
         
         return Excel::download(new WeeklyReportExport($data, $weekStart), $filename);
+    }
+    
+    public function exportPdf()
+    {
+        $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
+        $data = $this->getRows();
+        
+        $filename = 'HR_Report_Weekly_' . $weekStart . '.pdf';
+        
+        $pdf = new WeeklyReportPdf($data, $weekStart);
+        
+        return $pdf->generate()->download($filename);
     }
 
     public function getRows(): array
