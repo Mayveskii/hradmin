@@ -3,7 +3,7 @@
 namespace App\Exports;
 
 use Illuminate\Support\Collection;
-use Barryvdh\DomPDF\Facade\Pdf;
+use Barryvdh\DomPDF\PDF;
 
 class DailyReportPdf
 {
@@ -20,7 +20,7 @@ class DailyReportPdf
     {
         $html = $this->generateHtml();
         
-        return Pdf::loadHtml($html)
+        return PDF::loadHtml($html)
             ->setPaper('A4', 'landscape')
             ->setOptions([
                 'defaultFont' => 'DejaVu Sans',

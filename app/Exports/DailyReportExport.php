@@ -24,12 +24,13 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
     {
         $collection = collect();
         
-        foreach ($this->data as $stageId => $stageData) {
+        // Обрабатываем реальную структуру данных из getRows()
+        foreach ($this->data as $row) {
             $collection->push([
                 'date' => $this->date,
-                'stage' => $stageData['name'],
-                'count' => $stageData['count'],
-                'percentage' => $stageData['percentage'] . '%',
+                'stage' => $row['stage_label'],
+                'count' => $row['cnt'],
+                'percentage' => '0%', // Процент не рассчитывается в getRows()
             ]);
         }
         
