@@ -156,10 +156,10 @@ class SyncStageHistory extends Command
                 $this->info("Пробуем метод: $method");
                 
                 try {
-                    $response = $client->get($method, [
-                        'filter' => ['ID' => $chunk],
-                        'select' => ['ID', 'TITLE', 'PHONE', 'EMAIL', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'UF_CRM_PHONE', 'UF_CRM_EMAIL']
-                    ]);
+                        $response = $client->get($method, [
+                            'filter' => ['ID' => $chunk],
+                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION']
+                        ]);
                     
                     $this->info("Ответ API: " . json_encode($response, JSON_UNESCAPED_UNICODE));
                     
@@ -200,16 +200,35 @@ class SyncStageHistory extends Command
                             }
                         }
                         
+                        // Получаем контактные данные из связанного контакта
+                        $contactPhone = '';
+                        $contactEmail = '';
+                        if (!empty($deal['CONTACT_ID'])) {
+                            try {
+                                $contactResponse = $client->get('crm.contact.list', [
+                                    'select' => ['ID','PHONE','EMAIL'],
+                                    'filter' => ['ID' => $deal['CONTACT_ID']]
+                                ]);
+                                if (isset($contactResponse['result'][0])) {
+                                    $contact = $contactResponse['result'][0];
+                                    $contactPhone = $contact['PHONE'][0]['VALUE'] ?? '';
+                                    $contactEmail = $contact['EMAIL'][0]['VALUE'] ?? '';
+                                }
+                            } catch (\Throwable $e) {
+                                $this->warn("Не удалось получить контакт {$deal['CONTACT_ID']}: " . $e->getMessage());
+                            }
+                        }
+                        
                         // Обновляем детали сделки в БД
                         DealStageSnapshot::where('deal_id', $dealId)
                             ->update([
                                 'deal_title' => $deal['TITLE'] ?? '',
-                                'deal_phone' => '', // Поле не приходит из API
-                                'deal_email' => '', // Поле не приходит из API  
+                                'deal_phone' => $contactPhone, // Телефон из связанного контакта
+                                'deal_email' => $contactEmail, // Email из связанного контакта
                                 'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
                                 'category_id' => $deal['CATEGORY_ID'] ?? null,
                                 'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
-                                'assigned_by_name' => $assignedByName, // Добавляем имя пользователя
+                                'assigned_by_name' => $assignedByName, // Имя пользователя
                             ]);
                     }
                     break; // Успешно, выходим из цикла методов
