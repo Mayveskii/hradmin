@@ -91,8 +91,8 @@ class SyncStageHistory extends Command
                     $this->info("Processed batch: {$totalProcessed} records");
                 }
 
-                // Rate limiting: 250ms pause between batches
-                usleep(250000);
+                // Rate limiting: 500ms pause between batches (безопасно для API)
+                usleep(500000);
             }
 
             $finishTime = now();
@@ -187,50 +187,69 @@ class SyncStageHistory extends Command
                         
                         $this->info("Обновляем сделку $dealId: " . ($deal['TITLE'] ?? 'Без названия'));
                         
-                        // Получаем имя пользователя по assigned_by_id
-                        $assignedByName = '';
-                        if (!empty($deal['ASSIGNED_BY_ID'])) {
-                            try {
-                                $userResponse = $client->get('user.get', ['ID' => $deal['ASSIGNED_BY_ID']]);
-                                if (isset($userResponse['result'][0]['NAME'])) {
-                                    $assignedByName = $userResponse['result'][0]['NAME'] . ' ' . $userResponse['result'][0]['LAST_NAME'];
-                                }
-                            } catch (\Throwable $e) {
-                                $this->warn("Не удалось получить пользователя {$deal['ASSIGNED_BY_ID']}: " . $e->getMessage());
-                            }
-                        }
+                        // Собираем ID для батч-запросов
+                        $userIds[] = $deal['ASSIGNED_BY_ID'] ?? null;
+                        $contactIds[] = $deal['CONTACT_ID'] ?? null;
                         
-                        // Получаем контактные данные из связанного контакта
-                        $contactPhone = '';
-                        $contactEmail = '';
-                        if (!empty($deal['CONTACT_ID'])) {
-                            try {
-                                $contactResponse = $client->get('crm.contact.list', [
-                                    'select' => ['ID','PHONE','EMAIL'],
-                                    'filter' => ['ID' => $deal['CONTACT_ID']]
-                                ]);
-                                if (isset($contactResponse['result'][0])) {
-                                    $contact = $contactResponse['result'][0];
-                                    $contactPhone = $contact['PHONE'][0]['VALUE'] ?? '';
-                                    $contactEmail = $contact['EMAIL'][0]['VALUE'] ?? '';
-                                }
-                            } catch (\Throwable $e) {
-                                $this->warn("Не удалось получить контакт {$deal['CONTACT_ID']}: " . $e->getMessage());
-                            }
-                        }
-                        
-                        // Обновляем детали сделки в БД
+                        // Сохраняем базовые данные сразу
                         DealStageSnapshot::where('deal_id', $dealId)
                             ->update([
                                 'deal_title' => $deal['TITLE'] ?? '',
-                                'deal_phone' => $contactPhone, // Телефон из связанного контакта
-                                'deal_email' => $contactEmail, // Email из связанного контакта
                                 'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
                                 'category_id' => $deal['CATEGORY_ID'] ?? null,
                                 'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
-                                'assigned_by_name' => $assignedByName, // Имя пользователя
                             ]);
                     }
+                    
+                    // БАТЧ-ЗАПРОСЫ: получаем всех пользователей и контакты ОДНИМ ЗАПРОСОМ
+                    if (!empty($userIds)) {
+                        $this->info("Получаем пользователей: " . count(array_filter($userIds)));
+                        $usersResponse = $client->get('user.get', ['ID' => array_filter($userIds)]);
+                        $users = [];
+                        if (isset($usersResponse['result'])) {
+                            foreach ($usersResponse['result'] as $user) {
+                                $users[$user['ID']] = $user['NAME'] . ' ' . $user['LAST_NAME'];
+                            }
+                        }
+                        
+                        // Обновляем имена пользователей
+                        foreach ($result as $deal) {
+                            if (!empty($deal['ASSIGNED_BY_ID']) && isset($users[$deal['ASSIGNED_BY_ID']])) {
+                                DealStageSnapshot::where('deal_id', $deal['ID'])
+                                    ->update(['assigned_by_name' => $users[$deal['ASSIGNED_BY_ID']]]);
+                            }
+                        }
+                    }
+                    
+                    if (!empty($contactIds)) {
+                        $this->info("Получаем контакты: " . count(array_filter($contactIds)));
+                        $contactsResponse = $client->get('crm.contact.list', [
+                            'select' => ['ID','PHONE','EMAIL'],
+                            'filter' => ['ID' => array_filter($contactIds)]
+                        ]);
+                        $contacts = [];
+                        if (isset($contactsResponse['result'])) {
+                            foreach ($contactsResponse['result'] as $contact) {
+                                $contacts[$contact['ID']] = [
+                                    'phone' => $contact['PHONE'][0]['VALUE'] ?? '',
+                                    'email' => $contact['EMAIL'][0]['VALUE'] ?? ''
+                                ];
+                            }
+                        }
+                        
+                        // Обновляем контактные данные
+                        foreach ($result as $deal) {
+                            if (!empty($deal['CONTACT_ID']) && isset($contacts[$deal['CONTACT_ID']])) {
+                                $contact = $contacts[$deal['CONTACT_ID']];
+                                DealStageSnapshot::where('deal_id', $deal['ID'])
+                                    ->update([
+                                        'deal_phone' => $contact['phone'],
+                                        'deal_email' => $contact['email']
+                                    ]);
+                            }
+                        }
+                    }
+                    
                     break; // Успешно, выходим из цикла методов
                     
                 } catch (\Throwable $e) {
@@ -243,7 +262,7 @@ class SyncStageHistory extends Command
                 $this->error("Не удалось получить данные ни одним методом для chunk");
             }
             
-            usleep(250000); // Rate limiting
+                usleep(500000); // Увеличиваем паузу до 500ms для безопасности
         }
     }
 }
