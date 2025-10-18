@@ -79,11 +79,46 @@ class DailyReport extends Page
     
     public function getCategoryOptions(): array
     {
-        return DealStageSnapshot::select('category_id')
+        $categories = DealStageSnapshot::select('category_id')
             ->whereNotNull('category_id')
             ->distinct()
-            ->pluck('category_id', 'category_id')
+            ->pluck('category_id')
             ->toArray();
+            
+        $options = ['Все' => ''];
+        
+        foreach ($categories as $categoryId) {
+            $categoryName = $this->getCategoryName($categoryId);
+            $options[$categoryName] = $categoryId;
+        }
+        
+        return $options;
+    }
+    
+    private function getCategoryName(?string $categoryId): string
+    {
+        if (!$categoryId) {
+            return 'Не указана';
+        }
+        
+        $categoriesCache = Cache::get('b24:categories:v1', []);
+        
+        if (empty($categoriesCache)) {
+            // Получаем справочник категорий из Bitrix24
+            $client = new Bitrix24Client();
+            $response = $client->get('crm.dealcategory.list');
+            
+            if (isset($response['result'])) {
+                $categories = [];
+                foreach ($response['result'] as $category) {
+                    $categories[$category['ID']] = $category['NAME'];
+                }
+                Cache::put('b24:categories:v1', $categories, now()->addMinutes(15));
+                $categoriesCache = $categories;
+            }
+        }
+        
+        return $categoriesCache[$categoryId] ?? "Категория #{$categoryId}";
     }
     
     public function resetFilters(): void
