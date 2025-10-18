@@ -87,8 +87,17 @@ class DailyReport extends Page
             
         $options = ['Все' => ''];
         
+        // Маппинг ID категорий на названия из Bitrix24
+        $categoryNames = [
+            '0' => 'Не указана',
+            '1' => 'Найм', 
+            '3' => 'Жизненный цикл сотрудника',
+            '5' => 'Новая воронка',
+            '7' => 'Претензии'
+        ];
+        
         foreach ($categories as $categoryId) {
-            $categoryName = "Категория #{$categoryId}";
+            $categoryName = $categoryNames[$categoryId] ?? "Категория #{$categoryId}";
             $options[$categoryName] = $categoryId;
         }
         
