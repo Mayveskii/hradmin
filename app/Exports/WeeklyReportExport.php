@@ -6,12 +6,10 @@ use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
-use Maatwebsite\Excel\Concerns\WithEvents;
-use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Illuminate\Support\Collection;
 
-class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithEvents
+class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths
 {
     protected array $data;
     protected string $weekStart;
@@ -25,14 +23,16 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
     public function collection()
     {
         $collection = collect();
+        $totalCount = array_sum(array_column($this->data, 'cnt'));
         
         // Обрабатываем реальную структуру данных из getRows()
         foreach ($this->data as $row) {
+            $percentage = $totalCount > 0 ? round(($row['cnt'] / $totalCount) * 100, 1) : 0;
             $collection->push([
                 'date' => $row['week_start'],
                 'stage' => $row['stage_label'],
                 'count' => $row['cnt'],
-                'percentage' => '0%', // Процент не рассчитывается в getRows()
+                'percentage' => $percentage . '%',
             ]);
         }
         
@@ -66,36 +66,4 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
         ];
     }
     
-    public function registerEvents(): array
-    {
-        return [
-            AfterSheet::class => function(AfterSheet $event) {
-                $sheet = $event->sheet->getDelegate();
-                $currentStage = '';
-                $startRow = 2;
-                
-                foreach ($this->data as $index => $row) {
-                    $rowNumber = $index + 2;
-                    
-                    if ($currentStage !== $row['stage_label']) {
-                        if ($currentStage !== '') {
-                            // Группируем строки от startRow до rowNumber-1
-                            for ($i = $startRow; $i < $rowNumber; $i++) {
-                                $sheet->getRowDimension($i)->setOutlineLevel(1);
-                            }
-                        }
-                        $currentStage = $row['stage_label'];
-                        $startRow = $rowNumber;
-                    }
-                }
-                
-                if ($currentStage !== '') {
-                    // Группируем последнюю группу
-                    for ($i = $startRow; $i <= count($this->data) + 1; $i++) {
-                        $sheet->getRowDimension($i)->setOutlineLevel(1);
-                    }
-                }
-            },
-        ];
-    }
 }

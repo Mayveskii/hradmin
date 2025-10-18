@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Filament\Pages\Page;
 use Filament\Actions\Action;
 use App\Exports\DailyReportExport;
+use App\Exports\DetailedDailyReportExport;
 use Maatwebsite\Excel\Facades\Excel;
 
 class DailyReport extends Page
@@ -33,10 +34,15 @@ class DailyReport extends Page
     {
         return [
             Action::make('export')
-                ->label('📥 Скачать Excel')
+                ->label('📥 Сводный отчёт')
                 ->action('exportExcel')
                 ->color('success')
                 ->icon('heroicon-o-arrow-down-tray'),
+            Action::make('exportDetailed')
+                ->label('📊 Детальный отчёт')
+                ->action('exportDetailedExcel')
+                ->color('info')
+                ->icon('heroicon-o-table-cells'),
         ];
     }
     
@@ -45,9 +51,18 @@ class DailyReport extends Page
         $date = $this->reportDate ?? now()->toDateString();
         $data = $this->getRows();
         
-        $filename = 'HR_Report_Daily_' . $date . '.xlsx';
+        $filename = 'HR_Report_Daily_Summary_' . $date . '.xlsx';
         
         return Excel::download(new DailyReportExport($data, $date), $filename);
+    }
+    
+    public function exportDetailedExcel()
+    {
+        $date = $this->reportDate ?? now()->toDateString();
+        
+        $filename = 'HR_Report_Daily_Detailed_' . $date . '.xlsx';
+        
+        return Excel::download(new DetailedDailyReportExport($date), $filename);
     }
     
     
@@ -157,6 +172,26 @@ class DailyReport extends Page
             ];
         }
 
+        // Подсчитываем холодный поиск (сделки без ФИО)
+        $coldSearchCount = DealStageSnapshot::whereDate('changed_at', $date)
+            ->where(function($q) {
+                $q->whereNull('deal_title')
+                  ->orWhere('deal_title', 'LIKE', 'Сделка #%');
+            })
+            ->distinct('deal_id')
+            ->count('deal_id');
+
+        if ($coldSearchCount > 0) {
+            $rows[] = [
+                'report_date' => $date,
+                'unified_stage' => 'COLD_SEARCH',
+                'stage_label' => '🧊 Холодный поиск',
+                'category_id' => null,
+                'cnt' => $coldSearchCount,
+                'row_key' => $date . '|COLD_SEARCH',
+            ];
+        }
+
         usort($rows, function ($a, $b) {
             return strcmp($a['stage_label'], $b['stage_label']);
         });
@@ -171,12 +206,24 @@ class DailyReport extends Page
         $statusesCache = Cache::get('b24:statuses:v1', []);
         $stageColors = config('stage_colors', []);
         
-        // Читаем deal_id из snapshots
-        $dealIds = DealStageSnapshot::whereDate('changed_at', $date)
-            ->where('stage_id', $stageId)
-            ->limit(200)
-            ->pluck('deal_id')
-            ->toArray();
+        // Обработка холодного поиска
+        if ($stageId === 'COLD_SEARCH') {
+            $dealIds = DealStageSnapshot::whereDate('changed_at', $date)
+                ->where(function($q) {
+                    $q->whereNull('deal_title')
+                      ->orWhere('deal_title', 'LIKE', 'Сделка #%');
+                })
+                ->limit(200)
+                ->pluck('deal_id')
+                ->toArray();
+        } else {
+            // Читаем deal_id из snapshots
+            $dealIds = DealStageSnapshot::whereDate('changed_at', $date)
+                ->where('stage_id', $stageId)
+                ->limit(200)
+                ->pluck('deal_id')
+                ->toArray();
+        }
 
         if (empty($dealIds)) {
             return [
@@ -216,7 +263,7 @@ class DailyReport extends Page
         
         return [
             'deals' => $deals,
-            'stageName' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
+            'stageName' => $stageId === 'COLD_SEARCH' ? '🧊 Холодный поиск' : ($hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId)),
         ];
     }
 

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Filament\Pages\Page;
 use Filament\Actions\Action;
 use App\Exports\WeeklyReportExport;
+use App\Exports\DetailedWeeklyReportExport;
 use Maatwebsite\Excel\Facades\Excel;
 
 class WeeklyReport extends Page
@@ -29,10 +30,15 @@ class WeeklyReport extends Page
     {
         return [
             Action::make('export')
-                ->label('📥 Скачать Excel')
+                ->label('📥 Сводный отчёт')
                 ->action('exportExcel')
                 ->color('success')
                 ->icon('heroicon-o-arrow-down-tray'),
+            Action::make('exportDetailed')
+                ->label('📊 Детальный отчёт')
+                ->action('exportDetailedExcel')
+                ->color('info')
+                ->icon('heroicon-o-table-cells'),
         ];
     }
     
@@ -41,9 +47,18 @@ class WeeklyReport extends Page
         $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
         $data = $this->getRows();
         
-        $filename = 'HR_Report_Weekly_' . $weekStart . '.xlsx';
+        $filename = 'HR_Report_Weekly_Summary_' . $weekStart . '.xlsx';
         
         return Excel::download(new WeeklyReportExport($data, $weekStart), $filename);
+    }
+    
+    public function exportDetailedExcel()
+    {
+        $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
+        
+        $filename = 'HR_Report_Weekly_Detailed_' . $weekStart . '.xlsx';
+        
+        return Excel::download(new DetailedWeeklyReportExport($weekStart), $filename);
     }
     
 
@@ -91,6 +106,46 @@ class WeeklyReport extends Page
             ];
         }
 
+        // Подсчитываем холодный поиск (сделки без ФИО)
+        $coldSearchCount = DealStageSnapshot::whereBetween('changed_at', [$weekStart, $weekEnd])
+            ->where(function($q) {
+                $q->whereNull('deal_title')
+                  ->orWhere('deal_title', 'LIKE', 'Сделка #%');
+            })
+            ->distinct('deal_id')
+            ->count('deal_id');
+
+        if ($coldSearchCount > 0) {
+            $rows[] = [
+                'week_start' => $weekStart,
+                'unified_stage' => 'COLD_SEARCH',
+                'stage_label' => '🧊 Холодный поиск',
+                'category_id' => null,
+                'cnt' => $coldSearchCount,
+                'row_key' => $weekStart . '|COLD_SEARCH',
+            ];
+        }
+
+        // Подсчитываем холодный поиск (сделки без ФИО)
+        $coldSearchCount = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+            ->where(function($q) {
+                $q->whereNull('deal_title')
+                  ->orWhere('deal_title', 'LIKE', 'Сделка #%');
+            })
+            ->distinct('deal_id')
+            ->count('deal_id');
+
+        if ($coldSearchCount > 0) {
+            $rows[] = [
+                'week_start' => $start->toDateString(),
+                'unified_stage' => 'COLD_SEARCH',
+                'stage_label' => '🧊 Холодный поиск',
+                'category_id' => null,
+                'cnt' => $coldSearchCount,
+                'row_key' => $start->toDateString() . '|COLD_SEARCH',
+            ];
+        }
+
         usort($rows, function ($a, $b) {
             return strcmp($a['stage_label'], $b['stage_label']);
         });
@@ -106,12 +161,24 @@ class WeeklyReport extends Page
         $statusesCache = Cache::get('b24:statuses:v1', []);
         $stageColors = config('stage_colors', []);
         
-        // Читаем deal_id из snapshots
-        $dealIds = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
-            ->where('stage_id', $stageId)
-            ->limit(200)
-            ->pluck('deal_id')
-            ->toArray();
+        // Обработка холодного поиска
+        if ($stageId === 'COLD_SEARCH') {
+            $dealIds = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+                ->where(function($q) {
+                    $q->whereNull('deal_title')
+                      ->orWhere('deal_title', 'LIKE', 'Сделка #%');
+                })
+                ->limit(200)
+                ->pluck('deal_id')
+                ->toArray();
+        } else {
+            // Читаем deal_id из snapshots
+            $dealIds = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+                ->where('stage_id', $stageId)
+                ->limit(200)
+                ->pluck('deal_id')
+                ->toArray();
+        }
 
         if (empty($dealIds)) {
             return [
@@ -151,7 +218,7 @@ class WeeklyReport extends Page
         
         return [
             'deals' => $deals,
-            'stageName' => $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId),
+            'stageName' => $stageId === 'COLD_SEARCH' ? '🧊 Холодный поиск' : ($hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId)),
         ];
     }
 
