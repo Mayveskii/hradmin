@@ -81,17 +81,12 @@ class SyncStageHistory extends Command
                 }
 
                 if (!empty($batch)) {
-                    // Простая логика - обновляем synced_at для существующих записей
-                    foreach ($batch as $row) {
-                        DealStageSnapshot::updateOrCreate(
-                            [
-                                'deal_id' => $row['deal_id'],
-                                'changed_at' => $row['changed_at'],
-                                'stage_id' => $row['stage_id'],
-                            ],
-                            ['synced_at' => $row['synced_at']]
-                        );
-                    }
+                    // Используем upsert с правильными уникальными полями
+                    DealStageSnapshot::upsert(
+                        $batch,
+                        ['deal_id', 'changed_at', 'stage_id'], // уникальные поля
+                        ['synced_at'] // поля для обновления
+                    );
                     $totalProcessed += count($batch);
                     $this->info("Processed batch: {$totalProcessed} records");
                 }
