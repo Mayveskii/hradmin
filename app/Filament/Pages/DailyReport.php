@@ -91,45 +91,33 @@ class DailyReport extends Page
             ];
         }
 
-        // Кешируем запрос к Bitrix24 на 5 минут
-        $cacheKey = "deals_details:" . md5(implode(',', $dealIds));
-        $deals = Cache::remember($cacheKey, now()->addMinutes(5), function() use ($dealIds, $hrFunnel, $statusesCache, $stageColors) {
-            $client = new Bitrix24Client();
-            $deals = [];
-            $baseUrl = rtrim(config('services.bitrix24.base_url', env('B24_BASE_URL', '')), '/');
+        // Читаем данные из локальной БД (архитектура "всё из кеша")
+        $deals = [];
+        $baseUrl = rtrim(config('services.bitrix24.base_url', env('B24_BASE_URL', '')), '/');
+        
+        foreach ($dealIds as $dealId) {
+            // Получаем детали сделки из БД
+            $dealData = DealStageSnapshot::where('deal_id', $dealId)
+                ->whereNotNull('deal_title')
+                ->first();
             
-            foreach (array_chunk($dealIds, 50) as $chunk) {
-                $filter = ['ID' => $chunk];
-                foreach ($client->listAllDeals($filter) as $page) {
-                    if (isset($page['error'])) break;
-                    $result = $page['result'] ?? [];
-                    if (is_array($result) && isset($result['items'])) {
-                        $result = $result['items'];
-                    }
-                    foreach ($result as $deal) {
-                        $dealId = $deal['ID'] ?? '';
-                        
-                        // Timeline: читаем все переходы для этой сделки
-                        $timeline = $this->getDealTimeline((int) $dealId, $hrFunnel, $statusesCache, $stageColors);
-                        
-                        $deals[] = [
-                            'id' => (string) $dealId,
-                            'title' => (string) ($deal['TITLE'] ?? ''),
-                            'assigned' => (string) ($deal['ASSIGNED_BY_ID'] ?? ''),
-                            'responsible' => (string) ($deal['ASSIGNED_BY_NAME'] ?? ''),
-                            'created' => (string) ($deal['DATE_CREATE'] ?? ''),
-                            'phone' => (string) ($deal['PHONE'][0]['VALUE'] ?? $deal['UF_CRM_PHONE'] ?? ''),
-                            'email' => (string) ($deal['EMAIL'][0]['VALUE'] ?? $deal['UF_CRM_EMAIL'] ?? ''),
-                            'source' => (string) ($deal['SOURCE_DESCRIPTION'] ?? 'Не указан'),
-                            'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
-                            'progress' => $this->calculateProgress(count($timeline)),
-                            'timeline' => $timeline,
-                        ];
-                    }
-                }
-            }
-            return $deals;
-        });
+            // Timeline: читаем все переходы для этой сделки из БД
+            $timeline = $this->getDealTimeline((int) $dealId, $hrFunnel, $statusesCache, $stageColors);
+            
+            $deals[] = [
+                'id' => (string) $dealId,
+                'title' => $dealData->deal_title ?? 'Сделка #' . $dealId,
+                'assigned' => (string) ($dealData->assigned_by_id ?? ''),
+                'responsible' => '', // Нужно получать из кеша пользователей
+                'created' => '',
+                'phone' => $dealData->deal_phone ?? '',
+                'email' => $dealData->deal_email ?? '',
+                'source' => $dealData->source_description ?? 'Не указан',
+                'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
+                'progress' => $this->calculateProgress(count($timeline)),
+                'timeline' => $timeline,
+            ];
+        }
         
         return [
             'deals' => $deals,

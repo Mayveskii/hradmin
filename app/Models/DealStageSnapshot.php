@@ -13,6 +13,12 @@ class DealStageSnapshot extends Model
         'stage_id',
         'changed_at',
         'synced_at',
+        'deal_title',
+        'deal_phone',
+        'deal_email',
+        'assigned_by_id',
+        'category_id',
+        'source_description',
     ];
 
     protected $casts = [

@@ -55,6 +55,7 @@ class SyncStageHistory extends Command
                 }
 
                 $batch = [];
+                $dealIds = [];
                 foreach ($result as $item) {
                     $dealId = $item['__deal_id'] ?? ($item['OWNER_ID'] ?? ($item['ENTITY_ID'] ?? null));
                     $stageId = $item['__stage_id'] ?? ($item['STAGE_ID'] ?? ($item['STATUS_ID'] ?? null));
@@ -70,6 +71,13 @@ class SyncStageHistory extends Command
                         'changed_at' => $changedAt,
                         'synced_at' => now(),
                     ];
+                    
+                    $dealIds[] = (int) $dealId;
+                }
+                
+                // Синхронизируем детали сделок
+                if (!empty($dealIds)) {
+                    $this->syncDealDetails($client, array_unique($dealIds));
                 }
 
                 if (!empty($batch)) {
@@ -131,6 +139,36 @@ class SyncStageHistory extends Command
 
             $this->error("✗ Sync failed: " . $e->getMessage());
             return 1;
+        }
+    }
+    
+    private function syncDealDetails(Bitrix24Client $client, array $dealIds): void
+    {
+        foreach (array_chunk($dealIds, 50) as $chunk) {
+            $filter = ['ID' => $chunk];
+            foreach ($client->listAllDeals($filter) as $page) {
+                if (isset($page['error'])) break;
+                $result = $page['result'] ?? [];
+                if (is_array($result) && isset($result['items'])) {
+                    $result = $result['items'];
+                }
+                foreach ($result as $deal) {
+                    $dealId = $deal['ID'] ?? '';
+                    if (!$dealId) continue;
+                    
+                    // Обновляем детали сделки в БД
+                    DealStageSnapshot::where('deal_id', $dealId)
+                        ->update([
+                            'deal_title' => $deal['TITLE'] ?? '',
+                            'deal_phone' => $deal['PHONE'][0]['VALUE'] ?? $deal['UF_CRM_PHONE'] ?? '',
+                            'deal_email' => $deal['EMAIL'][0]['VALUE'] ?? $deal['UF_CRM_EMAIL'] ?? '',
+                            'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
+                            'category_id' => $deal['CATEGORY_ID'] ?? null,
+                            'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
+                        ]);
+                }
+            }
+            usleep(250000); // Rate limiting
         }
     }
 }
