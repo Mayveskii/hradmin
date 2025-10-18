@@ -79,7 +79,10 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
                     
                     if ($currentStage !== $row['stage_label']) {
                         if ($currentStage !== '') {
-                            $sheet->groupRows($startRow, $rowNumber - 1, true);
+                            // Группируем строки от startRow до rowNumber-1
+                            for ($i = $startRow; $i < $rowNumber; $i++) {
+                                $sheet->getRowDimension($i)->setOutlineLevel(1);
+                            }
                         }
                         $currentStage = $row['stage_label'];
                         $startRow = $rowNumber;
@@ -87,7 +90,10 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
                 }
                 
                 if ($currentStage !== '') {
-                    $sheet->groupRows($startRow, count($this->data) + 1, true);
+                    // Группируем последнюю группу
+                    for ($i = $startRow; $i <= count($this->data) + 1; $i++) {
+                        $sheet->getRowDimension($i)->setOutlineLevel(1);
+                    }
                 }
             },
         ];
