@@ -187,7 +187,20 @@ class SyncStageHistory extends Command
                         
                         $this->info("Обновляем сделку $dealId: " . ($deal['TITLE'] ?? 'Без названия'));
                         
-                        // Обновляем детали сделки в БД (только те поля что приходят из API)
+                        // Получаем имя пользователя по assigned_by_id
+                        $assignedByName = '';
+                        if (!empty($deal['ASSIGNED_BY_ID'])) {
+                            try {
+                                $userResponse = $client->get('user.get', ['ID' => $deal['ASSIGNED_BY_ID']]);
+                                if (isset($userResponse['result'][0]['NAME'])) {
+                                    $assignedByName = $userResponse['result'][0]['NAME'] . ' ' . $userResponse['result'][0]['LAST_NAME'];
+                                }
+                            } catch (\Throwable $e) {
+                                $this->warn("Не удалось получить пользователя {$deal['ASSIGNED_BY_ID']}: " . $e->getMessage());
+                            }
+                        }
+                        
+                        // Обновляем детали сделки в БД
                         DealStageSnapshot::where('deal_id', $dealId)
                             ->update([
                                 'deal_title' => $deal['TITLE'] ?? '',
@@ -196,6 +209,7 @@ class SyncStageHistory extends Command
                                 'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
                                 'category_id' => $deal['CATEGORY_ID'] ?? null,
                                 'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
+                                'assigned_by_name' => $assignedByName, // Добавляем имя пользователя
                             ]);
                     }
                     break; // Успешно, выходим из цикла методов

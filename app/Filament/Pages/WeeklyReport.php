@@ -112,7 +112,8 @@ class WeeklyReport extends Page
                 'id' => (string) $dealId,
                 'title' => $dealData->deal_title ?? 'Сделка #' . $dealId,
                 'assigned' => (string) ($dealData->assigned_by_id ?? ''),
-                'responsible' => '', // Нужно получать из кеша пользователей
+                'responsible' => $dealData->assigned_by_name ?? '',
+                'responsible_url' => $dealData->assigned_by_id ? $baseUrl . '/company/personal/user/' . $dealData->assigned_by_id . '/' : '',
                 'created' => '',
                 'phone' => $dealData->deal_phone ?? '',
                 'email' => $dealData->deal_email ?? '',

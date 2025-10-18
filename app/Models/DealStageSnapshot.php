@@ -17,6 +17,7 @@ class DealStageSnapshot extends Model
         'deal_phone',
         'deal_email',
         'assigned_by_id',
+        'assigned_by_name',
         'category_id',
         'source_description',
     ];
