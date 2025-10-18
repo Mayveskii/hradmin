@@ -56,7 +56,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'rejected_after_interview' => in_array('C1:14', $stages) ? '✓' : '',
                 'rejected_by_client' => in_array('C1:9', $stages) ? '✓' : '',
                 'cold_search' => $isColdSearch ? '✓' : '',
-                'source' => $this->getSourceName($deal->source_id),
+                'source' => $deal->source_description ?? 'Не указан',
                 'date' => $this->date,
             ]);
         }
@@ -121,31 +121,4 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         ];
     }
 
-    private function getSourceName(?string $sourceId): ?string
-    {
-        if (!$sourceId) {
-            return null;
-        }
-        
-        $sourcesCache = \Illuminate\Support\Facades\Cache::get('b24:sources:v1', []);
-        
-        if (empty($sourcesCache)) {
-            // Получаем справочник источников из Bitrix24
-            $client = new \App\Services\Bitrix24Client();
-            $response = $client->get('crm.status.list', [
-                'filter' => ['ENTITY_ID' => 'SOURCE']
-            ]);
-            
-            if (isset($response['result'])) {
-                $sources = [];
-                foreach ($response['result'] as $source) {
-                    $sources[$source['STATUS_ID']] = $source['NAME'];
-                }
-                \Illuminate\Support\Facades\Cache::put('b24:sources:v1', $sources, now()->addMinutes(15));
-                $sourcesCache = $sources;
-            }
-        }
-        
-        return $sourcesCache[$sourceId] ?? null;
-    }
 }

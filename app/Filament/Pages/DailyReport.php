@@ -87,42 +87,14 @@ class DailyReport extends Page
             
         $options = ['Все' => ''];
         
-        // Получаем названия категорий из Bitrix24
-        $categoriesCache = $this->getCategoriesFromBitrix24();
-        
         foreach ($categories as $categoryId) {
-            $categoryName = $categoriesCache[$categoryId] ?? "Категория #{$categoryId}";
+            $categoryName = "Категория #{$categoryId}";
             $options[$categoryName] = $categoryId;
         }
         
         return $options;
     }
     
-    private function getCategoriesFromBitrix24(): array
-    {
-        $categoriesCache = Cache::get('b24:categories:v1', []);
-        
-        if (empty($categoriesCache)) {
-            try {
-                $client = new Bitrix24Client();
-                $response = $client->get('crm.dealcategory.list');
-                
-                if (isset($response['result'])) {
-                    $categories = [];
-                    foreach ($response['result'] as $category) {
-                        $categories[$category['ID']] = $category['NAME'];
-                    }
-                    Cache::put('b24:categories:v1', $categories, now()->addMinutes(15));
-                    $categoriesCache = $categories;
-                }
-            } catch (\Exception $e) {
-                // Если API недоступен, возвращаем пустой массив
-                $categoriesCache = [];
-            }
-        }
-        
-        return $categoriesCache;
-    }
     
     public function resetFilters(): void
     {
@@ -130,33 +102,6 @@ class DailyReport extends Page
         $this->categoryId = '';
     }
     
-    private function getSourceName(?string $sourceId): ?string
-    {
-        if (!$sourceId) {
-            return null;
-        }
-        
-        $sourcesCache = Cache::get('b24:sources:v1', []);
-        
-        if (empty($sourcesCache)) {
-            // Получаем справочник источников из Bitrix24
-            $client = new Bitrix24Client();
-            $response = $client->get('crm.status.list', [
-                'filter' => ['ENTITY_ID' => 'SOURCE']
-            ]);
-            
-            if (isset($response['result'])) {
-                $sources = [];
-                foreach ($response['result'] as $source) {
-                    $sources[$source['STATUS_ID']] = $source['NAME'];
-                }
-                Cache::put('b24:sources:v1', $sources, now()->addMinutes(15));
-                $sourcesCache = $sources;
-            }
-        }
-        
-        return $sourcesCache[$sourceId] ?? null;
-    }
 
     public function getRows(): array
     {
@@ -293,7 +238,7 @@ class DailyReport extends Page
                 'created' => '',
                 'phone' => $dealData->deal_phone ?? '',
                 'email' => $dealData->deal_email ?? '',
-                'source' => $this->getSourceName($dealData->source_id) ?? ($dealData->source_description ?? 'Не указан'),
+                'source' => $dealData->source_description ?? 'Не указан',
                 'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
                 'progress' => $this->calculateProgress(count($timeline)),
                 'timeline' => $timeline,

@@ -83,42 +83,14 @@ class WeeklyReport extends Page
             
         $options = ['Все' => ''];
         
-        // Получаем названия категорий из Bitrix24
-        $categoriesCache = $this->getCategoriesFromBitrix24();
-        
         foreach ($categories as $categoryId) {
-            $categoryName = $categoriesCache[$categoryId] ?? "Категория #{$categoryId}";
+            $categoryName = "Категория #{$categoryId}";
             $options[$categoryName] = $categoryId;
         }
         
         return $options;
     }
     
-    private function getCategoriesFromBitrix24(): array
-    {
-        $categoriesCache = Cache::get('b24:categories:v1', []);
-        
-        if (empty($categoriesCache)) {
-            try {
-                $client = new Bitrix24Client();
-                $response = $client->get('crm.dealcategory.list');
-                
-                if (isset($response['result'])) {
-                    $categories = [];
-                    foreach ($response['result'] as $category) {
-                        $categories[$category['ID']] = $category['NAME'];
-                    }
-                    Cache::put('b24:categories:v1', $categories, now()->addMinutes(15));
-                    $categoriesCache = $categories;
-                }
-            } catch (\Exception $e) {
-                // Если API недоступен, возвращаем пустой массив
-                $categoriesCache = [];
-            }
-        }
-        
-        return $categoriesCache;
-    }
 
     public function getRows(): array
     {
