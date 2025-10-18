@@ -77,11 +77,11 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
                 foreach ($this->data as $index => $row) {
                     $rowNumber = $index + 2;
                     
-                    if ($currentStage !== $row['stage']) {
+                    if ($currentStage !== $row['stage_label']) {
                         if ($currentStage !== '') {
                             $sheet->groupRows($startRow, $rowNumber - 1, true);
                         }
-                        $currentStage = $row['stage'];
+                        $currentStage = $row['stage_label'];
                         $startRow = $rowNumber;
                     }
                 }

@@ -6,10 +6,12 @@ use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
+use Maatwebsite\Excel\Concerns\WithEvents;
+use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Illuminate\Support\Collection;
 
-class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths
+class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithEvents
 {
     protected array $data;
     protected string $weekStart;
@@ -61,6 +63,33 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
             'B' => 30,
             'C' => 15,
             'D' => 20,
+        ];
+    }
+    
+    public function registerEvents(): array
+    {
+        return [
+            AfterSheet::class => function(AfterSheet $event) {
+                $sheet = $event->sheet->getDelegate();
+                $currentStage = '';
+                $startRow = 2;
+                
+                foreach ($this->data as $index => $row) {
+                    $rowNumber = $index + 2;
+                    
+                    if ($currentStage !== $row['stage_label']) {
+                        if ($currentStage !== '') {
+                            $sheet->groupRows($startRow, $rowNumber - 1, true);
+                        }
+                        $currentStage = $row['stage_label'];
+                        $startRow = $rowNumber;
+                    }
+                }
+                
+                if ($currentStage !== '') {
+                    $sheet->groupRows($startRow, count($this->data) + 1, true);
+                }
+            },
         ];
     }
 }

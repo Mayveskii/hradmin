@@ -1,0 +1,51 @@
+[33mtag v2.0.1[m
+Tagger: Артемий Маевский <artemii.maevskii@danila-master.ru>
+Date:   Sat Oct 18 17:55:37 2025 +0300
+
+STABLE: Excel export working, all checkpoints completed - last stable version
+
+[33mcommit 74c56d333d6c0fb4ad752c0bcacab7f53d22bd0b[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mstable-2.0[m[33m, [m[1;33mtag: [m[1;33mv2.0.1[m[33m, [m[1;31morigin/stable-2.0[m[33m)[m
+Author: Артемий Маевский <artemii.maevskii@danila-master.ru>
+Date:   Sat Oct 18 17:48:47 2025 +0300
+
+    bokosos
+
+[1mdiff --git a/app/Exports/WeeklyReportExport.php b/app/Exports/WeeklyReportExport.php[m
+[1mindex e3c0990..bc07e1a 100644[m
+[1m--- a/app/Exports/WeeklyReportExport.php[m
+[1m+++ b/app/Exports/WeeklyReportExport.php[m
+[36m@@ -24,26 +24,14 @@[m [mpublic function collection()[m
+     {[m
+         $collection = collect();[m
+         [m
+[31m-        foreach ($this->data as $date => $dayData) {[m
+[31m-            foreach ($dayData as $stageId => $stageData) {[m
+[31m-                // Проверяем тип данных и обрабатываем соответственно[m
+[31m-                if (is_array($stageData)) {[m
+[31m-                    $collection->push([[m
+[31m-                        'date' => $date,[m
+[31m-                        'stage' => $stageData['name'] ?? $stageId,[m
+[31m-                        'count' => $stageData['count'] ?? 0,[m
+[31m-                        'percentage' => ($stageData['percentage'] ?? 0) . '%',[m
+[31m-                    ]);[m
+[31m-                } else {[m
+[31m-                    // Если stageData - строка, используем её как название этапа[m
+[31m-                    $collection->push([[m
+[31m-                        'date' => $date,[m
+[31m-                        'stage' => $stageData,[m
+[31m-                        'count' => 0,[m
+[31m-                        'percentage' => '0%',[m
+[31m-                    ]);[m
+[31m-                }[m
+[31m-            }[m
+[32m+[m[32m        // Обрабатываем реальную структуру данных из getRows()[m
+[32m+[m[32m        foreach ($this->data as $row) {[m
+[32m+[m[32m            $collection->push([[m
+[32m+[m[32m                'date' => $row['week_start'],[m
+[32m+[m[32m                'stage' => $row['stage_label'],[m
+[32m+[m[32m                'count' => $row['cnt'],[m
+[32m+[m[32m                'percentage' => '0%', // Процент не рассчитывается в getRows()[m
+[32m+[m[32m            ]);[m
+         }[m
+         [m
+         return $collection;[m
