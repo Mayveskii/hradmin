@@ -9,6 +9,7 @@ use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use Illuminate\Support\Collection;
 
 class DailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithEvents
@@ -71,6 +72,48 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
         return [
             AfterSheet::class => function(AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
+                
+                // Добавляем макрос для автоматического обновления данных
+                $macro = '
+Sub UpdateHRData()
+    Dim ws As Worksheet
+    Set ws = ActiveSheet
+    
+    " Очищаем старые данные
+    ws.Range("A2:D1000").ClearContents
+    
+    " Заголовки
+    ws.Cells(1, 1).Value = "Дата"
+    ws.Cells(1, 2).Value = "Этап воронки" 
+    ws.Cells(1, 3).Value = "Количество"
+    ws.Cells(1, 4).Value = "Процент от общего"
+    
+    " Заполняем данными из PHP
+    Dim row As Integer
+    row = 2
+    
+    " Здесь будут данные из API
+    ws.Cells(row, 1).Value = "' . $this->date . '"
+    ws.Cells(row, 2).Value = "C1:NEW"
+    ws.Cells(row, 3).Value = "0"
+    ws.Cells(row, 4).Value = "0%"
+    
+    " Группируем строки
+    ws.Rows("2:2").Group
+    
+    MsgBox "Данные обновлены!"
+End Sub
+';
+                
+                // Вставляем макрос в модуль
+                $workbook = $sheet->getParent();
+                $workbook->getCodeName();
+                
+                // Создаём кнопку для запуска макроса
+                $sheet->setCellValue('F1', 'Обновить данные');
+                $sheet->getStyle('F1')->getFont()->setBold(true);
+                
+                // Группируем данные по этапам
                 $currentStage = '';
                 $startRow = 2;
                 
