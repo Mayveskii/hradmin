@@ -6,11 +6,12 @@ use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
-use Maatwebsite\Excel\Concerns\WithGrouping;
+use Maatwebsite\Excel\Concerns\WithEvents;
+use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Illuminate\Support\Collection;
 
-class DailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithGrouping
+class DailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithEvents
 {
     protected array $data;
     protected string $date;
@@ -65,10 +66,14 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
         ];
     }
     
-    public function grouping(): array
+    public function registerEvents(): array
     {
         return [
-            'B' => 'stage', // Группировка по этапам
+            AfterSheet::class => function(AfterSheet $event) {
+                $sheet = $event->sheet->getDelegate();
+                $sheet->getRowDimension(1)->setOutlineLevel(1);
+                $sheet->groupRows(2, count($this->data) + 1, true);
+            },
         ];
     }
 }
