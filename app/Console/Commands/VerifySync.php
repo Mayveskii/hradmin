@@ -13,85 +13,48 @@ class VerifySync extends Command
 
     public function handle(): int
     {
-        $limit = (int) $this->option('limit');
-        $this->info("Verifying last {$limit} records from Bitrix...");
+        $this->info("Verifying deal IDs consistency...");
 
         try {
             $client = new Bitrix24Client();
             
-            // Get recent records from Bitrix (last 24 hours)
-            $filter = ['>=CREATED_TIME' => now()->subDay()->format('Y-m-d H:i:s')];
-            $bitrixRecords = [];
-            $count = 0;
-
-            foreach ($client->listAllStageHistory($filter) as $page) {
+            // Get all deal IDs from Bitrix (last 90 days)
+            $this->info("Fetching all deal IDs from Bitrix...");
+            $bitrixDealIds = [];
+            $filter = ['>=DATE_CREATE' => now()->subDays(90)->format('Y-m-d H:i:s')];
+            
+            foreach ($client->listAllDeals($filter) as $page) {
                 if (isset($page['error'])) {
                     $this->error("Bitrix API error: " . json_encode($page));
                     return 1;
                 }
-
+                
                 $result = $page['result'] ?? [];
-                foreach ($result as $item) {
-                    $dealId = $item['__deal_id'] ?? ($item['OWNER_ID'] ?? null);
-                    $stageId = $item['__stage_id'] ?? ($item['STAGE_ID'] ?? null);
-                    $changedAt = $item['__ts'] ?? ($item['CREATED_TIME'] ?? null);
-
-                    if ($dealId && $stageId && $changedAt) {
-                        // Нормализуем дату к UTC формату для сравнения
-                        $normalizedDate = \Carbon\Carbon::parse($changedAt)->timezone('UTC')->format('Y-m-d H:i:s');
-                        $key = "{$dealId}|{$normalizedDate}|{$stageId}";
-                        $bitrixRecords[$key] = [
-                            'deal_id' => (int) $dealId,
-                            'stage_id' => (string) $stageId,
-                            'changed_at' => $normalizedDate,
-                        ];
-                        $count++;
-                        if ($count >= $limit) break 2;
-                    }
+                foreach ($result as $deal) {
+                    $bitrixDealIds[] = (int) $deal['ID'];
                 }
             }
-
-            $this->info("Fetched {$count} records from Bitrix");
-
-            // Get same records from local DB - same time range as Bitrix
-            $dbRecords = DealStageSnapshot::where('changed_at', '>=', now()->subDay())
-                ->get()
-                ->mapWithKeys(function ($snap) {
-                    // Нормализуем дату к UTC формату для сравнения
-                    $normalizedDate = \Carbon\Carbon::parse($snap->changed_at)->timezone('UTC')->format('Y-m-d H:i:s');
-                    $key = "{$snap->deal_id}|{$normalizedDate}|{$snap->stage_id}";
-                    return [$key => $snap];
-                })
-                ->toArray();
-
-            $this->info("Fetched " . count($dbRecords) . " records from local DB");
-
-            // Compare
-            $missing = array_diff_key($bitrixRecords, $dbRecords);
-            $extra = array_diff_key($dbRecords, $bitrixRecords);
-            $matched = count($bitrixRecords) - count($missing);
-
-            $drift = count($bitrixRecords) > 0 ? (count($missing) / count($bitrixRecords)) * 100 : 0;
-
-            $this->info("✓ Matched: {$matched} records");
             
-            if (count($missing) > 0) {
-                $this->warn("✗ Missing in DB: " . count($missing) . " records");
-                foreach (array_slice($missing, 0, 5) as $key => $rec) {
-                    $this->line("  - Deal #{$rec['deal_id']} at {$rec['changed_at']}");
-                }
-            }
-
-            if (count($extra) > 0) {
-                $this->warn("✗ Extra in DB (not in Bitrix last 24h): " . count($extra) . " records");
-            }
-
+            $this->info("Found " . count($bitrixDealIds) . " deals in Bitrix");
+            
+            // Get deal IDs from local DB
+            $dbDealIds = DealStageSnapshot::distinct()->pluck('deal_id')->toArray();
+            $this->info("Found " . count($dbDealIds) . " deals in local DB");
+            
+            // Find missing and extra deals
+            $missingDealIds = array_diff($bitrixDealIds, $dbDealIds);
+            $extraDealIds = array_diff($dbDealIds, $bitrixDealIds);
+            
+            $this->info("Missing " . count($missingDealIds) . " deals in local DB");
+            $this->info("Extra " . count($extraDealIds) . " deals in local DB");
+            
+            $drift = count($bitrixDealIds) > 0 ? (count($missingDealIds) / count($bitrixDealIds)) * 100 : 0;
             $this->info(sprintf("Drift: %.2f%% (acceptable < 1%%)", $drift));
 
             // Auto-fix gaps if --fix flag is provided
-            if ($this->option('fix') && (count($missing) > 0 || count($extra) > 0)) {
+            if ($this->option('fix') && (count($missingDealIds) > 0 || count($extraDealIds) > 0)) {
                 $this->info("🔧 Auto-fixing gaps...");
-                $fixed = $this->fixGaps($missing, $extra);
+                $fixed = $this->fixGaps($missingDealIds, $extraDealIds);
                 $this->info("✅ Fixed {$fixed} gaps");
                 
                 // Don't re-verify to avoid infinite loop
@@ -110,34 +73,25 @@ class VerifySync extends Command
     /**
      * Fix gaps by syncing missing deals and removing extra records
      */
-    private function fixGaps(array $missingRecords, array $extraRecords): int
+    private function fixGaps(array $missingDealIds, array $extraDealIds): int
     {
         $client = new Bitrix24Client();
         $fixed = 0;
         
         // 1. Удаляем лишние записи из БД (которых нет в Bitrix)
-        if (count($extraRecords) > 0) {
-            $this->info("Removing " . count($extraRecords) . " extra records from DB...");
-            foreach ($extraRecords as $key => $record) {
-                DealStageSnapshot::where('deal_id', $record['deal_id'])
-                    ->where('stage_id', $record['stage_id'])
-                    ->where('changed_at', $record['changed_at'])
-                    ->delete();
+        if (count($extraDealIds) > 0) {
+            $this->info("Removing " . count($extraDealIds) . " extra deals from DB...");
+            foreach ($extraDealIds as $dealId) {
+                DealStageSnapshot::where('deal_id', $dealId)->delete();
                 $fixed++;
             }
         }
         
         // 2. Докачиваем недостающие записи из Bitrix
-        if (count($missingRecords) > 0) {
-            // Group missing records by deal_id
-            $missingDeals = [];
-            foreach ($missingRecords as $key => $record) {
-                $missingDeals[$record['deal_id']][] = $record;
-            }
+        if (count($missingDealIds) > 0) {
+            $this->info("Found " . count($missingDealIds) . " missing deals");
             
-            $this->info("Found " . count($missingDeals) . " deals with missing records");
-            
-            foreach ($missingDeals as $dealId => $records) {
+            foreach ($missingDealIds as $dealId) {
                 $this->info("Fixing deal {$dealId}...");
                 
                 try {
