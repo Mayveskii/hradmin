@@ -28,23 +28,37 @@ class SyncStageHistory extends Command
         $status->update(['status' => 'running']);
         $this->info("Starting sync at {$startTime}");
 
-        try {
-            // Gap Analysis Mode
-            if ($this->option('gap-analysis')) {
+        // Gap Analysis Mode
+        if ($this->option('gap-analysis')) {
+            try {
                 return $this->handleGapAnalysis($status, $startTime);
+            } catch (\Throwable $e) {
+                $status->update(['status' => 'failed', 'errors' => $e->getMessage()]);
+                $this->error("Gap Analysis failed: " . $e->getMessage());
+                return 1;
             }
-            $client = new Bitrix24Client();
-            $filter = [];
-            
-            if (!$this->option('full') && $status->last_sync_at) {
-                // New Incremental Sync: 2-stage approach
-                $this->info("Incremental sync from {$status->last_sync_at}");
+        }
+        
+        $client = new Bitrix24Client();
+        $filter = [];
+        
+        if (!$this->option('full') && $status->last_sync_at) {
+            // New Incremental Sync: 2-stage approach
+            $this->info("Incremental sync from {$status->last_sync_at}");
+            try {
                 return $this->handleIncrementalSync($client, $status, $startTime);
-            } else {
-                // Full sync: last 90 days to avoid overwhelming Bitrix
-                $this->info("Full sync from last 90 days");
-                $changedDeals = $this->getChangedDeals($client, now()->subDays(90));
+            } catch (\Throwable $e) {
+                $status->update(['status' => 'failed', 'errors' => $e->getMessage()]);
+                $this->error("Incremental sync failed: " . $e->getMessage());
+                return 1;
             }
+        } else {
+            // Full sync: last 90 days to avoid overwhelming Bitrix
+            $this->info("Full sync from last 90 days");
+            $changedDeals = $this->getChangedDeals($client, now()->subDays(90));
+        }
+
+        try {
 
             $totalProcessed = 0;
             $errors = [];
