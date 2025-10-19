@@ -84,7 +84,7 @@ class DailyReport extends Page
             ->pluck('category_id')
             ->toArray();
             
-        $options = ['Все' => ''];
+        $options = ['' => 'Все'];
         
         // Маппинг ID категорий на названия из Bitrix24
         $categoryNames = [
