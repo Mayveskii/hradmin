@@ -56,6 +56,20 @@ class VerifySync extends Command
             
             $drift = count($bitrixDealIds) > 0 ? (count($missingDealIds) / count($bitrixDealIds)) * 100 : 0;
             $this->info(sprintf("Drift: %.2f%% (acceptable < 1%%)", $drift));
+            
+            // Cache drift data for dashboard
+            $syncStatus = \App\Models\SyncStatus::where('sync_key', 'stage_history')->first();
+            if ($syncStatus) {
+                $cachedData = [
+                    'drift' => $drift,
+                    'bitrix_deals' => count($bitrixDealIds),
+                    'db_deals' => count($dbDealIds),
+                    'missing' => count($missingDealIds),
+                    'extra' => count($extraDealIds),
+                    'last_check' => now()->toISOString(),
+                ];
+                $syncStatus->update(['errors' => json_encode($cachedData)]);
+            }
 
             // Auto-fix gaps if --fix flag is provided
             if ($this->option('fix') && (count($missingDealIds) > 0 || count($extraDealIds) > 0)) {
