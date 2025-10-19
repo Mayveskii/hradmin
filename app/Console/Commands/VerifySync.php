@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class VerifySync extends Command
 {
-    protected $signature = 'app:verify-sync {--limit=100 : Number of recent records to verify}';
+    protected $signature = 'app:verify-sync {--limit=100 : Number of recent records to verify} {--fix : Auto-fix gaps by syncing missing deals}';
     protected $description = 'Verify sync integrity: compare local DB with Bitrix';
 
     public function handle(): int
@@ -90,12 +90,95 @@ class VerifySync extends Command
 
             $this->info(sprintf("Drift: %.2f%% (acceptable < 1%%)", $drift));
 
+            // Auto-fix gaps if --fix flag is provided
+            if ($this->option('fix') && count($missing) > 0) {
+                $this->info("🔧 Auto-fixing gaps...");
+                $fixed = $this->fixGaps($missing);
+                $this->info("✅ Fixed {$fixed} gaps");
+                
+                // Re-verify after fix
+                $this->info("Re-verifying after fix...");
+                return $this->handle(); // Recursive call to re-verify
+            }
+
             return $drift < 1.0 ? 0 : 1;
 
         } catch (\Throwable $e) {
             $this->error("Verification failed: " . $e->getMessage());
             return 1;
         }
+    }
+
+    /**
+     * Fix gaps by syncing missing deals
+     */
+    private function fixGaps(array $missingRecords): int
+    {
+        $client = new Bitrix24Client();
+        $fixed = 0;
+        
+        // Group missing records by deal_id
+        $missingDeals = [];
+        foreach ($missingRecords as $key => $record) {
+            $missingDeals[$record['deal_id']][] = $record;
+        }
+        
+        $this->info("Found " . count($missingDeals) . " deals with missing records");
+        
+        foreach ($missingDeals as $dealId => $records) {
+            $this->info("Fixing deal {$dealId}...");
+            
+            try {
+                // Get stage history for this deal
+                $processed = 0;
+                foreach ($client->listAllStageHistory(['OWNER_ID' => $dealId]) as $page) {
+                    if (isset($page['error'])) {
+                        $this->error("API error for deal {$dealId}: " . json_encode($page));
+                        break;
+                    }
+                    
+                    $result = $page['result'] ?? [];
+                    if (empty($result)) {
+                        break;
+                    }
+                    
+                    $batch = [];
+                    foreach ($result as $item) {
+                        $stageId = $item['__stage_id'] ?? ($item['STAGE_ID'] ?? ($item['STATUS_ID'] ?? null));
+                        $changedAt = $item['__ts'] ?? ($item['CREATED_TIME'] ?? ($item['CREATED_DATE'] ?? null));
+                        
+                        if (!$stageId || !$changedAt) {
+                            continue;
+                        }
+                        
+                        $batch[] = [
+                            'deal_id' => $dealId,
+                            'stage_id' => (string) $stageId,
+                            'changed_at' => $changedAt,
+                            'synced_at' => now(),
+                        ];
+                    }
+                    
+                    if (!empty($batch)) {
+                        // Upsert with unique key
+                        \App\Models\DealStageSnapshot::upsert(
+                            $batch,
+                            ['deal_id', 'changed_at', 'stage_id'],
+                            ['synced_at']
+                        );
+                        $processed += count($batch);
+                    }
+                }
+                
+                $fixed += $processed;
+                $this->info("Fixed {$processed} records for deal {$dealId}");
+                
+            } catch (\Throwable $e) {
+                $this->error("Failed to fix deal {$dealId}: " . $e->getMessage());
+            }
+        }
+        
+        return $fixed;
     }
 }
 
