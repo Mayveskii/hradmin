@@ -63,8 +63,24 @@ class VerifySync extends Command
                 $fixed = $this->fixGaps($missingDealIds, $extraDealIds);
                 $this->info("✅ Fixed {$fixed} gaps");
                 
-                // Don't re-verify to avoid infinite loop
-                $this->info("Gaps fixed. Run verify-sync again to check results.");
+                // After fixing gaps, sync incremental changes
+                $this->info("🔄 Syncing incremental changes...");
+                $synced = $this->syncIncrementalChanges($client);
+                $this->info("✅ Synced {$synced} changed deals");
+                
+                // Re-calculate drift after sync
+                $bitrixDealIds = [];
+                foreach ($client->listAllDeals($filter) as $page) {
+                    $result = $page['result'] ?? [];
+                    foreach ($result as $deal) {
+                        $bitrixDealIds[] = (int) $deal['ID'];
+                    }
+                }
+                $dbDealIds = DealStageSnapshot::distinct()->pluck('deal_id')->toArray();
+                $missingDealIds = array_diff($bitrixDealIds, $dbDealIds);
+                $drift = count($bitrixDealIds) > 0 ? (count($missingDealIds) / count($bitrixDealIds)) * 100 : 0;
+                $this->info(sprintf("Final Drift: %.2f%% (acceptable < 1%%)", $drift));
+                
                 return 0;
             }
 
@@ -152,6 +168,99 @@ class VerifySync extends Command
         }
         
         return $fixed;
+    }
+
+    /**
+     * Sync incremental changes from Bitrix
+     */
+    private function syncIncrementalChanges(Bitrix24Client $client): int
+    {
+        // Get last sync time from sync_status
+        $syncStatus = \App\Models\SyncStatus::where('sync_key', 'stage_history')->first();
+        if (!$syncStatus || !$syncStatus->last_sync_at) {
+            $this->info("No previous sync found, skipping incremental sync");
+            return 0;
+        }
+        
+        $lastSyncAt = $syncStatus->last_sync_at;
+        $this->info("Last sync at: {$lastSyncAt}");
+        
+        // Get modified deals since last sync
+        $filter = ['>=DATE_MODIFY' => $lastSyncAt->format('Y-m-d H:i:s')];
+        $modifiedDealIds = [];
+        
+        foreach ($client->listAllDeals($filter) as $page) {
+            if (isset($page['error'])) {
+                $this->error("API error: " . json_encode($page));
+                break;
+            }
+            
+            $result = $page['result'] ?? [];
+            foreach ($result as $deal) {
+                $modifiedDealIds[] = (int) $deal['ID'];
+            }
+        }
+        
+        $this->info("Found " . count($modifiedDealIds) . " modified deals");
+        
+        // Sync each modified deal
+        $synced = 0;
+        foreach ($modifiedDealIds as $dealId) {
+            try {
+                $processed = 0;
+                foreach ($client->listAllStageHistory(['OWNER_ID' => $dealId]) as $page) {
+                    if (isset($page['error'])) {
+                        break;
+                    }
+                    
+                    $result = $page['result'] ?? [];
+                    if (empty($result)) {
+                        break;
+                    }
+                    
+                    $batch = [];
+                    foreach ($result as $item) {
+                        $stageId = $item['__stage_id'] ?? ($item['STAGE_ID'] ?? ($item['STATUS_ID'] ?? null));
+                        $changedAt = $item['__ts'] ?? ($item['CREATED_TIME'] ?? ($item['CREATED_DATE'] ?? null));
+                        
+                        if (!$stageId || !$changedAt) {
+                            continue;
+                        }
+                        
+                        $batch[] = [
+                            'deal_id' => $dealId,
+                            'stage_id' => (string) $stageId,
+                            'changed_at' => $changedAt,
+                            'synced_at' => now(),
+                        ];
+                    }
+                    
+                    if (!empty($batch)) {
+                        \App\Models\DealStageSnapshot::upsert(
+                            $batch,
+                            ['deal_id', 'changed_at', 'stage_id'],
+                            ['synced_at']
+                        );
+                        $processed += count($batch);
+                    }
+                }
+                
+                if ($processed > 0) {
+                    $synced++;
+                }
+                
+            } catch (\Throwable $e) {
+                $this->error("Failed to sync deal {$dealId}: " . $e->getMessage());
+            }
+        }
+        
+        // Update sync status
+        $syncStatus->update([
+            'last_sync_at' => now(),
+            'status' => 'success',
+        ]);
+        
+        return $synced;
     }
 }
 
