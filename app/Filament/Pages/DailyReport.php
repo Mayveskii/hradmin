@@ -239,6 +239,11 @@ class DailyReport extends Page
                 ->whereNotNull('deal_title')
                 ->first();
             
+            // Пропускаем если нет данных о сделке
+            if (!$dealData) {
+                continue;
+            }
+            
             // Timeline: читаем все переходы для этой сделки из БД
             $timeline = $this->getDealTimeline((int) $dealId, $hrFunnel, $statusesCache, $stageColors);
             
