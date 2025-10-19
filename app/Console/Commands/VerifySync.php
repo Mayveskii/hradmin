@@ -23,13 +23,19 @@ class VerifySync extends Command
             $bitrixDealIds = [];
             $filter = ['>=DATE_CREATE' => now()->subDays(90)->format('Y-m-d H:i:s')];
             
+            $pageCount = 0;
             foreach ($client->listAllDeals($filter) as $page) {
+                $pageCount++;
+                $this->info("Processing page {$pageCount}...");
+                
                 if (isset($page['error'])) {
                     $this->error("Bitrix API error: " . json_encode($page));
                     return 1;
                 }
                 
                 $result = $page['result'] ?? [];
+                $this->info("Found " . count($result) . " deals on page {$pageCount}");
+                
                 foreach ($result as $deal) {
                     $bitrixDealIds[] = (int) $deal['ID'];
                 }
