@@ -119,9 +119,9 @@ class VerifySync extends Command
         if (count($extraRecords) > 0) {
             $this->info("Removing " . count($extraRecords) . " extra records from DB...");
             foreach ($extraRecords as $key => $record) {
-                DealStageSnapshot::where('deal_id', $record->deal_id)
-                    ->where('stage_id', $record->stage_id)
-                    ->where('changed_at', $record->changed_at)
+                DealStageSnapshot::where('deal_id', $record['deal_id'])
+                    ->where('stage_id', $record['stage_id'])
+                    ->where('changed_at', $record['changed_at'])
                     ->delete();
                 $fixed++;
             }
