@@ -32,88 +32,97 @@ class SyncStageHistory extends Command
             $filter = [];
             
             if (!$this->option('full') && $status->last_sync_at) {
-                // Incremental: only new records since last sync with 30min buffer
-                $filter['>=CREATED_TIME'] = $status->last_sync_at->subMinutes(30)->format('Y-m-d H:i:s');
+                // Incremental: get changed deals first, then their stage history
                 $this->info("Incremental sync from {$status->last_sync_at} (with 30min buffer)");
+                $changedDeals = $this->getChangedDeals($client, $status->last_sync_at->subMinutes(30));
+                if (empty($changedDeals)) {
+                    $this->info("No changed deals found, skipping sync");
+                    return 0;
+                }
+                $this->info("Found " . count($changedDeals) . " changed deals");
             } else {
                 // Full sync: last 90 days to avoid overwhelming Bitrix
-                $filter['>=CREATED_TIME'] = now()->subDays(90)->format('Y-m-d H:i:s');
                 $this->info("Full sync from last 90 days");
+                $changedDeals = $this->getChangedDeals($client, now()->subDays(90));
             }
 
             $totalProcessed = 0;
             $errors = [];
 
-            foreach ($client->listAllStageHistory($filter) as $page) {
-                if (isset($page['error'])) {
-                    $errors[] = "API error: " . json_encode($page);
-                    break;
-                }
-
-                $result = $page['result'] ?? [];
-                if (empty($result)) {
-                    break;
-                }
-
-                $batch = [];
-                $dealIds = [];
-                foreach ($result as $item) {
-                    $dealId = $item['__deal_id'] ?? ($item['OWNER_ID'] ?? ($item['ENTITY_ID'] ?? null));
-                    $stageId = $item['__stage_id'] ?? ($item['STAGE_ID'] ?? ($item['STATUS_ID'] ?? null));
-                    $changedAt = $item['__ts'] ?? ($item['CREATED_TIME'] ?? ($item['CREATED_DATE'] ?? null));
-
-                    if (!$dealId || !$stageId || !$changedAt) {
-                        continue;
+            // Get stage history only for changed deals
+            foreach ($changedDeals as $dealId) {
+                $this->info("Processing deal ID: {$dealId}");
+                foreach ($client->listAllStageHistory(['OWNER_ID' => $dealId]) as $page) {
+                    if (isset($page['error'])) {
+                        $errors[] = "API error: " . json_encode($page);
+                        break;
                     }
 
-                    $batch[] = [
-                        'deal_id' => (int) $dealId,
-                        'stage_id' => (string) $stageId,
-                        'changed_at' => $changedAt,
-                        'synced_at' => now(),
-                    ];
-                    
-                    $dealIds[] = (int) $dealId;
-                }
+                    $result = $page['result'] ?? [];
+                    if (empty($result)) {
+                        break;
+                    }
+
+                    $batch = [];
+                    $dealIds = [];
+                    foreach ($result as $item) {
+                        $dealId = $item['__deal_id'] ?? ($item['OWNER_ID'] ?? ($item['ENTITY_ID'] ?? null));
+                        $stageId = $item['__stage_id'] ?? ($item['STAGE_ID'] ?? ($item['STATUS_ID'] ?? null));
+                        $changedAt = $item['__ts'] ?? ($item['CREATED_TIME'] ?? ($item['CREATED_DATE'] ?? null));
+
+                        if (!$dealId || !$stageId || !$changedAt) {
+                            continue;
+                        }
+
+                        $batch[] = [
+                            'deal_id' => (int) $dealId,
+                            'stage_id' => (string) $stageId,
+                            'changed_at' => $changedAt,
+                            'synced_at' => now(),
+                        ];
+                        
+                        $dealIds[] = (int) $dealId;
+                    }
                 
-                // Синхронизируем детали сделок
-                if (!empty($dealIds)) {
-                    $this->syncDealDetails($client, array_unique($dealIds));
-                }
-
-                if (!empty($batch)) {
-                    // Проверяем дубликаты перед upsert
-                    $existingKeys = DealStageSnapshot::whereIn('deal_id', array_column($batch, 'deal_id'))
-                        ->where('changed_at', '>=', $status->last_sync_at->subMinutes(30))
-                        ->get()
-                        ->mapWithKeys(function ($snap) {
-                            $key = "{$snap->deal_id}|{$snap->changed_at}|{$snap->stage_id}";
-                            return [$key => true];
-                        })
-                        ->toArray();
-
-                    // Фильтруем только новые записи
-                    $newBatch = array_filter($batch, function ($item) use ($existingKeys) {
-                        $key = "{$item['deal_id']}|{$item['changed_at']}|{$item['stage_id']}";
-                        return !isset($existingKeys[$key]);
-                    });
-
-                    if (!empty($newBatch)) {
-                        // Используем upsert с правильными уникальными полями
-                        DealStageSnapshot::upsert(
-                            $newBatch,
-                            ['deal_id', 'changed_at', 'stage_id'], // уникальные поля
-                            ['synced_at'] // поля для обновления
-                        );
-                        $totalProcessed += count($newBatch);
-                        $this->info("Processed batch: {$totalProcessed} records (пропущено дубликатов: " . (count($batch) - count($newBatch)) . ")");
-                    } else {
-                        $this->info("Все записи уже синхронизированы, пропускаем");
+                    // Синхронизируем детали сделок
+                    if (!empty($dealIds)) {
+                        $this->syncDealDetails($client, array_unique($dealIds));
                     }
-                }
 
-                // Динамический rate limiting с обработкой ошибок
-                $this->handleRateLimit();
+                    if (!empty($batch)) {
+                        // Проверяем дубликаты перед upsert
+                        $existingKeys = DealStageSnapshot::whereIn('deal_id', array_column($batch, 'deal_id'))
+                            ->where('changed_at', '>=', now()->subMinutes(30))
+                            ->get()
+                            ->mapWithKeys(function ($snap) {
+                                $key = "{$snap->deal_id}|{$snap->changed_at}|{$snap->stage_id}";
+                                return [$key => true];
+                            })
+                            ->toArray();
+
+                        // Фильтруем только новые записи
+                        $newBatch = array_filter($batch, function ($item) use ($existingKeys) {
+                            $key = "{$item['deal_id']}|{$item['changed_at']}|{$item['stage_id']}";
+                            return !isset($existingKeys[$key]);
+                        });
+
+                        if (!empty($newBatch)) {
+                            // Используем upsert с правильными уникальными полями
+                            DealStageSnapshot::upsert(
+                                $newBatch,
+                                ['deal_id', 'changed_at', 'stage_id'], // уникальные поля
+                                ['synced_at'] // поля для обновления
+                            );
+                            $totalProcessed += count($newBatch);
+                            $this->info("Processed batch: {$totalProcessed} records (пропущено дубликатов: " . (count($batch) - count($newBatch)) . ")");
+                        } else {
+                            $this->info("Все записи уже синхронизированы, пропускаем");
+                        }
+                    }
+
+                    // Динамический rate limiting с обработкой ошибок
+                    $this->handleRateLimit();
+                }
             }
 
             $finishTime = now();
@@ -341,6 +350,30 @@ class SyncStageHistory extends Command
             'time' => now()
         ];
         Cache::put('b24:recent_errors', $errors, 600);
+    }
+
+    private function getChangedDeals(Bitrix24Client $client, \Carbon\Carbon $since): array
+    {
+        $changedDeals = [];
+        $filter = ['>=DATE_MODIFY' => $since->format('Y-m-d H:i:s')];
+        
+        foreach ($client->listAllDeals($filter) as $page) {
+            if (isset($page['error'])) {
+                $this->error("Error fetching changed deals: " . json_encode($page));
+                break;
+            }
+            
+            $result = $page['result'] ?? [];
+            if (empty($result)) {
+                break;
+            }
+            
+            foreach ($result as $deal) {
+                $changedDeals[] = (int) $deal['ID'];
+            }
+        }
+        
+        return array_unique($changedDeals);
     }
 }
 
