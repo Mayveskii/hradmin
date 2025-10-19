@@ -68,7 +68,11 @@ class VerifySync extends Command
                     'extra' => count($extraDealIds),
                     'last_check' => now()->toISOString(),
                 ];
-                $syncStatus->update(['errors' => json_encode($cachedData)]);
+                $syncStatus->update([
+                    'errors' => json_encode($cachedData),
+                    'status' => $drift < 1.0 ? 'success' : 'warning',
+                    'last_sync_at' => now(),
+                ]);
             }
 
             // Auto-fix gaps if --fix flag is provided
