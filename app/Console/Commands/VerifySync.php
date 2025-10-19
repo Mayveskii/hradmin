@@ -37,11 +37,13 @@ class VerifySync extends Command
                     $changedAt = $item['__ts'] ?? ($item['CREATED_TIME'] ?? null);
 
                     if ($dealId && $stageId && $changedAt) {
-                        $key = "{$dealId}|{$changedAt}|{$stageId}";
+                        // Нормализуем дату к UTC формату для сравнения
+                        $normalizedDate = \Carbon\Carbon::parse($changedAt)->timezone('UTC')->format('Y-m-d H:i:s');
+                        $key = "{$dealId}|{$normalizedDate}|{$stageId}";
                         $bitrixRecords[$key] = [
                             'deal_id' => (int) $dealId,
                             'stage_id' => (string) $stageId,
-                            'changed_at' => $changedAt,
+                            'changed_at' => $normalizedDate,
                         ];
                         $count++;
                         if ($count >= $limit) break 2;
@@ -57,7 +59,9 @@ class VerifySync extends Command
                 ->limit($limit)
                 ->get()
                 ->mapWithKeys(function ($snap) {
-                    $key = "{$snap->deal_id}|{$snap->changed_at}|{$snap->stage_id}";
+                    // Нормализуем дату к UTC формату для сравнения
+                    $normalizedDate = \Carbon\Carbon::parse($snap->changed_at)->timezone('UTC')->format('Y-m-d H:i:s');
+                    $key = "{$snap->deal_id}|{$normalizedDate}|{$snap->stage_id}";
                     return [$key => $snap];
                 })
                 ->toArray();
