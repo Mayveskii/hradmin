@@ -49,10 +49,9 @@ class SyncStageHistory extends Command
             $totalProcessed = 0;
             $errors = [];
 
-            // Get stage history only for changed deals
-            foreach ($changedDeals as $dealId) {
-                $this->info("Processing deal ID: {$dealId}");
-                foreach ($client->listAllStageHistory(['OWNER_ID' => $dealId]) as $page) {
+            // Get stage history for all changed deals in batches
+            $this->info("Processing " . count($changedDeals) . " changed deals");
+            foreach ($client->listAllStageHistory(['OWNER_ID' => $changedDeals]) as $page) {
                     if (isset($page['error'])) {
                         $errors[] = "API error: " . json_encode($page);
                         break;
