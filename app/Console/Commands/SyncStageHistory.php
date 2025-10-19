@@ -32,9 +32,9 @@ class SyncStageHistory extends Command
             $filter = [];
             
             if (!$this->option('full') && $status->last_sync_at) {
-                // Incremental: only new records since last sync
-                $filter['>=CREATED_TIME'] = $status->last_sync_at->format('Y-m-d H:i:s');
-                $this->info("Incremental sync from {$status->last_sync_at}");
+                // Incremental: only new records since last sync with 30min buffer
+                $filter['>=CREATED_TIME'] = $status->last_sync_at->subMinutes(30)->format('Y-m-d H:i:s');
+                $this->info("Incremental sync from {$status->last_sync_at} (with 30min buffer)");
             } else {
                 // Full sync: last 90 days to avoid overwhelming Bitrix
                 $filter['>=CREATED_TIME'] = now()->subDays(90)->format('Y-m-d H:i:s');
@@ -82,14 +82,34 @@ class SyncStageHistory extends Command
                 }
 
                 if (!empty($batch)) {
-                    // Используем upsert с правильными уникальными полями
-                    DealStageSnapshot::upsert(
-                        $batch,
-                        ['deal_id', 'changed_at', 'stage_id'], // уникальные поля
-                        ['synced_at'] // поля для обновления
-                    );
-                    $totalProcessed += count($batch);
-                    $this->info("Processed batch: {$totalProcessed} records");
+                    // Проверяем дубликаты перед upsert
+                    $existingKeys = DealStageSnapshot::whereIn('deal_id', array_column($batch, 'deal_id'))
+                        ->where('changed_at', '>=', $status->last_sync_at->subMinutes(30))
+                        ->get()
+                        ->mapWithKeys(function ($snap) {
+                            $key = "{$snap->deal_id}|{$snap->changed_at}|{$snap->stage_id}";
+                            return [$key => true];
+                        })
+                        ->toArray();
+
+                    // Фильтруем только новые записи
+                    $newBatch = array_filter($batch, function ($item) use ($existingKeys) {
+                        $key = "{$item['deal_id']}|{$item['changed_at']}|{$item['stage_id']}";
+                        return !isset($existingKeys[$key]);
+                    });
+
+                    if (!empty($newBatch)) {
+                        // Используем upsert с правильными уникальными полями
+                        DealStageSnapshot::upsert(
+                            $newBatch,
+                            ['deal_id', 'changed_at', 'stage_id'], // уникальные поля
+                            ['synced_at'] // поля для обновления
+                        );
+                        $totalProcessed += count($newBatch);
+                        $this->info("Processed batch: {$totalProcessed} records (пропущено дубликатов: " . (count($batch) - count($newBatch)) . ")");
+                    } else {
+                        $this->info("Все записи уже синхронизированы, пропускаем");
+                    }
                 }
 
                 // Динамический rate limiting с обработкой ошибок
@@ -116,6 +136,14 @@ class SyncStageHistory extends Command
             ]);
 
             $this->info("✓ Sync completed: {$totalProcessed} records in " . $startTime->diffInSeconds($finishTime) . "s");
+            
+            // Автоматическая верификация после синхронизации
+            $this->info("Запускаем проверку консистентности...");
+            $verifyResult = $this->call('app:verify-sync', ['--limit' => 1000]);
+            if ($verifyResult !== 0) {
+                $this->warn("⚠ Обнаружены расхождения в данных!");
+            }
+            
             return 0;
 
         } catch (\Throwable $e) {
