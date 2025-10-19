@@ -58,13 +58,13 @@ class SyncStageHistory extends Command
             $changedDeals = $this->getChangedDeals($client, now()->subDays(90));
         }
 
+        $totalProcessed = 0;
+        $errors = [];
+
+        // Get stage history for all changed deals in batches
+        $this->info("Processing " . count($changedDeals) . " changed deals");
+        
         try {
-
-            $totalProcessed = 0;
-            $errors = [];
-
-            // Get stage history for all changed deals in batches
-            $this->info("Processing " . count($changedDeals) . " changed deals");
             foreach ($client->listAllStageHistory(['OWNER_ID' => $changedDeals]) as $page) {
                     if (isset($page['error'])) {
                         $errors[] = "API error: " . json_encode($page);
