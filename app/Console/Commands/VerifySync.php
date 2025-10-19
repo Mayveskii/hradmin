@@ -53,10 +53,8 @@ class VerifySync extends Command
 
             $this->info("Fetched {$count} records from Bitrix");
 
-            // Get same records from local DB
+            // Get same records from local DB - same time range as Bitrix
             $dbRecords = DealStageSnapshot::where('changed_at', '>=', now()->subDay())
-                ->orderBy('changed_at', 'desc')
-                ->limit($limit)
                 ->get()
                 ->mapWithKeys(function ($snap) {
                     // Нормализуем дату к UTC формату для сравнения
