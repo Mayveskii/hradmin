@@ -80,7 +80,6 @@ class DailyReport extends Page
     public function getCategoryOptions(): array
     {
         $categories = DealStageSnapshot::select('category_id')
-            ->whereNotNull('category_id')
             ->distinct()
             ->pluck('category_id')
             ->toArray();
