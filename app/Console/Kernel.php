@@ -13,14 +13,14 @@ class Kernel extends ConsoleKernel
     protected function schedule(Schedule $schedule): void
     {
         // Gap Analysis - каждый час (находит пропущенные ID сделок)
-        $schedule->command('app:sync-stage-history', ['--gap-analysis'])
+        $schedule->command('app:sync-stage-history --gap-analysis')
             ->hourly()
             ->withoutOverlapping()
             ->runInBackground()
             ->appendOutputTo(storage_path('logs/sync-gap-analysis.log'));
 
         // Incremental Sync - каждые 5 минут (синхронизирует изменения)
-        $schedule->command('app:verify-sync', ['--fix'])
+        $schedule->command('app:verify-sync --fix')
             ->everyFiveMinutes()
             ->withoutOverlapping()
             ->runInBackground()
