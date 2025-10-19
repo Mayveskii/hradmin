@@ -93,8 +93,13 @@ class WeeklyReport extends Page
         ];
         
         foreach ($categories as $categoryId) {
-            $categoryName = $categoryNames[$categoryId] ?? "Категория #{$categoryId}";
-            $options[$categoryName] = $categoryId;
+            if ($categoryId === null || $categoryId === '') {
+                $categoryName = 'Не указана';
+                $options[$categoryName] = '';
+            } else {
+                $categoryName = $categoryNames[$categoryId] ?? "Категория #{$categoryId}";
+                $options[$categoryName] = $categoryId;
+            }
         }
         
         return $options;
