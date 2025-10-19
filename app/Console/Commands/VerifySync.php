@@ -96,9 +96,9 @@ class VerifySync extends Command
                 $fixed = $this->fixGaps($missing);
                 $this->info("✅ Fixed {$fixed} gaps");
                 
-                // Re-verify after fix
-                $this->info("Re-verifying after fix...");
-                return $this->handle(); // Recursive call to re-verify
+                // Don't re-verify to avoid infinite loop
+                $this->info("Gaps fixed. Run verify-sync again to check results.");
+                return 0;
             }
 
             return $drift < 1.0 ? 0 : 1;
