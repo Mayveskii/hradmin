@@ -97,8 +97,11 @@ class DailyReport extends Page
         
         foreach ($categories as $categoryId) {
             if ($categoryId === null || $categoryId === '') {
-                $categoryName = 'Не указана';
-                $options[''] = $categoryName;
+                // Категория никогда не была установлена (новые сделки)
+                $options[''] = 'Не указана (новые сделки)';
+            } elseif ($categoryId === 0) {
+                // Категория была установлена, но потом сброшена в "по умолчанию"
+                $options[0] = 'Не указана (сброшена)';
             } else {
                 $categoryName = $categoryNames[$categoryId] ?? "Категория #{$categoryId}";
                 $options[$categoryId] = $categoryName;
