@@ -89,9 +89,9 @@ class VerifySync extends Command
             $this->info(sprintf("Drift: %.2f%% (acceptable < 1%%)", $drift));
 
             // Auto-fix gaps if --fix flag is provided
-            if ($this->option('fix') && count($missing) > 0) {
+            if ($this->option('fix') && (count($missing) > 0 || count($extra) > 0)) {
                 $this->info("🔧 Auto-fixing gaps...");
-                $fixed = $this->fixGaps($missing);
+                $fixed = $this->fixGaps($missing, $extra);
                 $this->info("✅ Fixed {$fixed} gaps");
                 
                 // Don't re-verify to avoid infinite loop
@@ -108,71 +108,86 @@ class VerifySync extends Command
     }
 
     /**
-     * Fix gaps by syncing missing deals
+     * Fix gaps by syncing missing deals and removing extra records
      */
-    private function fixGaps(array $missingRecords): int
+    private function fixGaps(array $missingRecords, array $extraRecords): int
     {
         $client = new Bitrix24Client();
         $fixed = 0;
         
-        // Group missing records by deal_id
-        $missingDeals = [];
-        foreach ($missingRecords as $key => $record) {
-            $missingDeals[$record['deal_id']][] = $record;
+        // 1. Удаляем лишние записи из БД (которых нет в Bitrix)
+        if (count($extraRecords) > 0) {
+            $this->info("Removing " . count($extraRecords) . " extra records from DB...");
+            foreach ($extraRecords as $key => $record) {
+                DealStageSnapshot::where('deal_id', $record->deal_id)
+                    ->where('stage_id', $record->stage_id)
+                    ->where('changed_at', $record->changed_at)
+                    ->delete();
+                $fixed++;
+            }
         }
         
-        $this->info("Found " . count($missingDeals) . " deals with missing records");
-        
-        foreach ($missingDeals as $dealId => $records) {
-            $this->info("Fixing deal {$dealId}...");
+        // 2. Докачиваем недостающие записи из Bitrix
+        if (count($missingRecords) > 0) {
+            // Group missing records by deal_id
+            $missingDeals = [];
+            foreach ($missingRecords as $key => $record) {
+                $missingDeals[$record['deal_id']][] = $record;
+            }
             
-            try {
-                // Get stage history for this deal
-                $processed = 0;
-                foreach ($client->listAllStageHistory(['OWNER_ID' => $dealId]) as $page) {
-                    if (isset($page['error'])) {
-                        $this->error("API error for deal {$dealId}: " . json_encode($page));
-                        break;
-                    }
-                    
-                    $result = $page['result'] ?? [];
-                    if (empty($result)) {
-                        break;
-                    }
-                    
-                    $batch = [];
-                    foreach ($result as $item) {
-                        $stageId = $item['__stage_id'] ?? ($item['STAGE_ID'] ?? ($item['STATUS_ID'] ?? null));
-                        $changedAt = $item['__ts'] ?? ($item['CREATED_TIME'] ?? ($item['CREATED_DATE'] ?? null));
-                        
-                        if (!$stageId || !$changedAt) {
-                            continue;
+            $this->info("Found " . count($missingDeals) . " deals with missing records");
+            
+            foreach ($missingDeals as $dealId => $records) {
+                $this->info("Fixing deal {$dealId}...");
+                
+                try {
+                    // Get stage history for this deal
+                    $processed = 0;
+                    foreach ($client->listAllStageHistory(['OWNER_ID' => $dealId]) as $page) {
+                        if (isset($page['error'])) {
+                            $this->error("API error for deal {$dealId}: " . json_encode($page));
+                            break;
                         }
                         
-                        $batch[] = [
-                            'deal_id' => $dealId,
-                            'stage_id' => (string) $stageId,
-                            'changed_at' => $changedAt,
-                            'synced_at' => now(),
-                        ];
+                        $result = $page['result'] ?? [];
+                        if (empty($result)) {
+                            break;
+                        }
+                        
+                        $batch = [];
+                        foreach ($result as $item) {
+                            $stageId = $item['__stage_id'] ?? ($item['STAGE_ID'] ?? ($item['STATUS_ID'] ?? null));
+                            $changedAt = $item['__ts'] ?? ($item['CREATED_TIME'] ?? ($item['CREATED_DATE'] ?? null));
+                            
+                            if (!$stageId || !$changedAt) {
+                                continue;
+                            }
+                            
+                            $batch[] = [
+                                'deal_id' => $dealId,
+                                'stage_id' => (string) $stageId,
+                                'changed_at' => $changedAt,
+                                'synced_at' => now(),
+                            ];
+                        }
+                        
+                        if (!empty($batch)) {
+                            // Upsert with unique key
+                            \App\Models\DealStageSnapshot::upsert(
+                                $batch,
+                                ['deal_id', 'changed_at', 'stage_id'],
+                                ['synced_at']
+                            );
+                            $processed += count($batch);
+                        }
                     }
                     
-                    if (!empty($batch)) {
-                        // Upsert with unique key
-                        \App\Models\DealStageSnapshot::upsert(
-                            $batch,
-                            ['deal_id', 'changed_at', 'stage_id'],
-                            ['synced_at']
-                        );
-                        $processed += count($batch);
-                    }
+                    $fixed += $processed;
+                    $this->info("Fixed {$processed} records for deal {$dealId}");
+                    
+                } catch (\Throwable $e) {
+                    $this->error("Failed to fix deal {$dealId}: " . $e->getMessage());
                 }
-                
-                $fixed += $processed;
-                $this->info("Fixed {$processed} records for deal {$dealId}");
-                
-            } catch (\Throwable $e) {
-                $this->error("Failed to fix deal {$dealId}: " . $e->getMessage());
             }
         }
         
