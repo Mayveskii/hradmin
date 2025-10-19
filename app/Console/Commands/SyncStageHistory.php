@@ -459,5 +459,126 @@ class SyncStageHistory extends Command
         }
     }
 
+    private function handleIncrementalSync(Bitrix24Client $client, SyncStatus $status, $startTime): int
+    {
+        $this->info("🔄 Incremental Sync: Processing new and modified deals...");
+        
+        $lastSyncAt = $status->last_sync_at;
+        $lastDealId = $status->last_deal_id ?? 0;
+        
+        $this->info("Last sync: {$lastSyncAt}, Last deal ID: {$lastDealId}");
+        
+        $totalProcessed = 0;
+        $errors = [];
+        
+        // Stage A: New deals (ID > last_deal_id)
+        $this->info("📋 Stage A: Processing new deals...");
+        $newDeals = $this->getNewDeals($client, $lastDealId, $lastSyncAt);
+        $this->info("Found " . count($newDeals) . " new deals");
+        
+        foreach ($newDeals as $dealId) {
+            try {
+                $this->syncDealStageHistory($client, $dealId);
+                $totalProcessed++;
+            } catch (\Exception $e) {
+                $errors[] = "Deal {$dealId}: " . $e->getMessage();
+            }
+        }
+        
+        // Stage B: Modified deals (ID <= last_deal_id, DATE_MODIFY >= last_sync_at)
+        $this->info("📋 Stage B: Processing modified deals...");
+        $modifiedDeals = $this->getModifiedDeals($client, $lastDealId, $lastSyncAt);
+        $this->info("Found " . count($modifiedDeals) . " modified deals");
+        
+        foreach ($modifiedDeals as $dealId) {
+            try {
+                // Check if deal was actually modified
+                if ($this->isDealActuallyModified($client, $dealId, $lastSyncAt)) {
+                    $this->syncDealStageHistory($client, $dealId);
+                    $totalProcessed++;
+                } else {
+                    $this->info("Deal {$dealId} not actually modified, skipping");
+                }
+            } catch (\Exception $e) {
+                $errors[] = "Deal {$dealId}: " . $e->getMessage();
+            }
+        }
+        
+        // Update sync status
+        $status->updateTracking($totalProcessed);
+        
+        $this->info("✅ Incremental sync completed: {$totalProcessed} deals processed");
+        
+        if (count($errors) > 0) {
+            $this->error("Errors: " . implode(', ', $errors));
+        }
+        
+        return 0;
+    }
+
+    private function getNewDeals(Bitrix24Client $client, int $lastDealId, $lastSyncAt): array
+    {
+        $filter = [
+            '>ID' => $lastDealId,
+            '>=DATE_CREATE' => $lastSyncAt->format('Y-m-d H:i:s')
+        ];
+        
+        $dealIds = [];
+        foreach ($client->listAllDeals($filter) as $page) {
+            $result = $page['result'] ?? [];
+            foreach ($result as $deal) {
+                $dealIds[] = (int) $deal['ID'];
+            }
+        }
+        
+        return $dealIds;
+    }
+
+    private function getModifiedDeals(Bitrix24Client $client, int $lastDealId, $lastSyncAt): array
+    {
+        $filter = [
+            '<=ID' => $lastDealId,
+            '>=DATE_MODIFY' => $lastSyncAt->format('Y-m-d H:i:s')
+        ];
+        
+        $dealIds = [];
+        foreach ($client->listAllDeals($filter) as $page) {
+            $result = $page['result'] ?? [];
+            foreach ($result as $deal) {
+                $dealIds[] = (int) $deal['ID'];
+            }
+        }
+        
+        return $dealIds;
+    }
+
+    private function isDealActuallyModified(Bitrix24Client $client, int $dealId, $lastSyncAt): bool
+    {
+        // Get deal from Bitrix
+        $deal = $client->getDeal($dealId);
+        if (!$deal) {
+            return false;
+        }
+        
+        $bitrixDateModify = $deal['DATE_MODIFY'] ?? null;
+        if (!$bitrixDateModify) {
+            return false;
+        }
+        
+        // Get deal from local DB
+        $localDeal = DealStageSnapshot::where('deal_id', $dealId)
+            ->orderBy('changed_at', 'desc')
+            ->first();
+        
+        if (!$localDeal) {
+            return true; // Deal not in DB, consider it modified
+        }
+        
+        $localDateModify = $localDeal->changed_at->format('Y-m-d H:i:s');
+        
+        // Compare timestamps
+        return $bitrixDateModify > $localDateModify;
+    }
+
 }
 

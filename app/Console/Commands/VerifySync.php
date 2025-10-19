@@ -32,7 +32,7 @@ class VerifySync extends Command
                     $this->error("Bitrix API error: " . json_encode($page));
                     return 1;
                 }
-                
+
                 $result = $page['result'] ?? [];
                 $this->info("Found " . count($result) . " deals on page {$pageCount}");
                 
