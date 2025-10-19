@@ -193,6 +193,10 @@ class SyncStageHistory extends Command
                 'crm.deal.fields'
             ];
             
+            $userIds = [];
+            $contactIds = [];
+            $companyIds = [];
+            
             $success = false;
             foreach ($methods as $method) {
                 $this->info("Пробуем метод: $method");
@@ -200,7 +204,7 @@ class SyncStageHistory extends Command
                 try {
                         $response = $client->get($method, [
                             'filter' => ['ID' => $chunk],
-                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'SOURCE_ID']
+                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'SOURCE_ID', 'UF_CRM_1758696624647', 'COMPANY_ID']
                         ]);
                     
                     $this->info("Ответ API: " . json_encode($response, JSON_UNESCAPED_UNICODE));
@@ -239,6 +243,7 @@ class SyncStageHistory extends Command
                         // Собираем ID для батч-запросов
                         $userIds[] = $deal['ASSIGNED_BY_ID'] ?? null;
                         $contactIds[] = $deal['CONTACT_ID'] ?? null;
+                        $companyIds[] = $deal['COMPANY_ID'] ?? null;
                         
                         // Сохраняем базовые данные сразу
                             DealStageSnapshot::where('deal_id', $dealId)
@@ -248,6 +253,7 @@ class SyncStageHistory extends Command
                                     'category_id' => $deal['CATEGORY_ID'] ?? null,
                                     'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
                                     'source_id' => $deal['SOURCE_ID'] ?? null,
+                                    'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
                                 ]);
                     }
                     
@@ -296,6 +302,28 @@ class SyncStageHistory extends Command
                                         'deal_phone' => $contact['phone'],
                                         'deal_email' => $contact['email']
                                     ]);
+                            }
+                        }
+                    }
+                    
+                    if (!empty($companyIds)) {
+                        $this->info("Получаем компании: " . count(array_filter($companyIds)));
+                        $companiesResponse = $client->get('crm.company.list', [
+                            'select' => ['ID','TITLE'],
+                            'filter' => ['ID' => array_filter($companyIds)]
+                        ]);
+                        $companies = [];
+                        if (isset($companiesResponse['result'])) {
+                            foreach ($companiesResponse['result'] as $company) {
+                                $companies[$company['ID']] = $company['TITLE'] ?? '';
+                            }
+                        }
+                        
+                        // Обновляем названия компаний (заказчиков)
+                        foreach ($result as $deal) {
+                            if (!empty($deal['COMPANY_ID']) && isset($companies[$deal['COMPANY_ID']])) {
+                                DealStageSnapshot::where('deal_id', $deal['ID'])
+                                    ->update(['customer_name' => $companies[$deal['COMPANY_ID']]]);
                             }
                         }
                     }
