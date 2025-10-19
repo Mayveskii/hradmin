@@ -157,7 +157,6 @@ class SyncStageHistory extends Command
             }
             
             return 0;
-
         } catch (\Throwable $e) {
             $status->update([
                 'status' => 'failed',
