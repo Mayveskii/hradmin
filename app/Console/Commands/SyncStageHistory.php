@@ -90,19 +90,23 @@ class SyncStageHistory extends Command
                     }
 
                     if (!empty($batch)) {
-                        // Проверяем дубликаты перед upsert
+                        // Проверяем дубликаты перед upsert с нормализацией временных зон
                         $existingKeys = DealStageSnapshot::whereIn('deal_id', array_column($batch, 'deal_id'))
                             ->where('changed_at', '>=', now()->subMinutes(30))
                             ->get()
                             ->mapWithKeys(function ($snap) {
-                                $key = "{$snap->deal_id}|{$snap->changed_at}|{$snap->stage_id}";
+                                // Нормализуем время к UTC для сравнения
+                                $normalizedTime = \Carbon\Carbon::parse($snap->changed_at)->utc()->format('Y-m-d H:i:s');
+                                $key = "{$snap->deal_id}|{$normalizedTime}|{$snap->stage_id}";
                                 return [$key => true];
                             })
                             ->toArray();
 
-                        // Фильтруем только новые записи
+                        // Фильтруем только новые записи с нормализацией времени
                         $newBatch = array_filter($batch, function ($item) use ($existingKeys) {
-                            $key = "{$item['deal_id']}|{$item['changed_at']}|{$item['stage_id']}";
+                            // Нормализуем время к UTC для сравнения
+                            $normalizedTime = \Carbon\Carbon::parse($item['changed_at'])->utc()->format('Y-m-d H:i:s');
+                            $key = "{$item['deal_id']}|{$normalizedTime}|{$item['stage_id']}";
                             return !isset($existingKeys[$key]);
                         });
 
