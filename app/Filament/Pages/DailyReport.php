@@ -218,21 +218,29 @@ class DailyReport extends Page
         
         // Обработка холодного поиска
         if ($stageId === 'COLD_SEARCH') {
-            $dealIds = DealStageSnapshot::whereDate('changed_at', $date)
+            $query = DealStageSnapshot::whereDate('changed_at', $date)
                 ->where(function($q) {
                     $q->whereNull('deal_title')
                       ->orWhere('deal_title', 'LIKE', 'Сделка #%');
-                })
-                ->limit(200)
-                ->pluck('deal_id')
-                ->toArray();
+                });
+            
+            // Применить фильтр по вакансии
+            if (!empty($this->vacancyFilter)) {
+                $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            }
+            
+            $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
         } else {
             // Читаем deal_id из snapshots
-            $dealIds = DealStageSnapshot::whereDate('changed_at', $date)
-                ->where('stage_id', $stageId)
-                ->limit(200)
-                ->pluck('deal_id')
-                ->toArray();
+            $query = DealStageSnapshot::whereDate('changed_at', $date)
+                ->where('stage_id', $stageId);
+            
+            // Применить фильтр по вакансии
+            if (!empty($this->vacancyFilter)) {
+                $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            }
+            
+            $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
         }
 
         if (empty($dealIds)) {
@@ -332,6 +340,13 @@ class DailyReport extends Page
             ->distinct()
             ->pluck('vacancy_title', 'vacancy_title')
             ->toArray();
+    }
+    
+    public function resetFilters(): void
+    {
+        $this->responsibleId = '';
+        $this->categoryId = '';
+        $this->vacancyFilter = '';
     }
 
 }

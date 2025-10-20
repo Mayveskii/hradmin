@@ -202,21 +202,29 @@ class WeeklyReport extends Page
         
         // Обработка холодного поиска
         if ($stageId === 'COLD_SEARCH') {
-            $dealIds = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+            $query = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
                 ->where(function($q) {
                     $q->whereNull('deal_title')
                       ->orWhere('deal_title', 'LIKE', 'Сделка #%');
-                })
-                ->limit(200)
-                ->pluck('deal_id')
-                ->toArray();
+                });
+            
+            // Применить фильтр по вакансии
+            if (!empty($this->vacancyFilter)) {
+                $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            }
+            
+            $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
         } else {
             // Читаем deal_id из snapshots
-            $dealIds = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
-                ->where('stage_id', $stageId)
-                ->limit(200)
-                ->pluck('deal_id')
-                ->toArray();
+            $query = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+                ->where('stage_id', $stageId);
+            
+            // Применить фильтр по вакансии
+            if (!empty($this->vacancyFilter)) {
+                $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            }
+            
+            $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
         }
 
         if (empty($dealIds)) {
