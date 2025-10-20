@@ -198,14 +198,30 @@ class DailyReport extends Page
             ];
         }
 
-        // Подсчитываем холодный поиск (сделки без ФИО)
-        $coldSearchCount = DealStageSnapshot::whereDate('changed_at', $date)
+        // Подсчитываем холодный поиск (сделки без ФИО) с теми же фильтрами
+        $coldQuery = DealStageSnapshot::whereDate('changed_at', $date)
             ->where(function($q) {
                 $q->whereNull('deal_title')
                   ->orWhere('deal_title', 'LIKE', 'Сделка #%');
-            })
-            ->distinct('deal_id')
-            ->count('deal_id');
+            });
+
+        if (!empty($responsibleId)) {
+            $coldQuery->where('assigned_by_id', $responsibleId);
+        }
+
+        if (!empty($categoryId)) {
+            if ($categoryId === 'new') {
+                $coldQuery->whereNull('category_id');
+            } else {
+                $coldQuery->where('category_id', $categoryId);
+            }
+        }
+
+        if (!empty($this->vacancyFilter)) {
+            $coldQuery->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+        }
+
+        $coldSearchCount = $coldQuery->distinct('deal_id')->count('deal_id');
 
         if ($coldSearchCount > 0) {
             $rows[] = [

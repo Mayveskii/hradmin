@@ -215,14 +215,18 @@ class WeeklyReport extends Page
             ];
         }
 
-        // Подсчитываем холодный поиск (сделки без ФИО)
-        $coldSearchCount = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+        // Подсчитываем холодный поиск (сделки без ФИО) с учётом активных фильтров
+        $coldQuery = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
             ->where(function($q) {
                 $q->whereNull('deal_title')
                   ->orWhere('deal_title', 'LIKE', 'Сделка #%');
-            })
-            ->distinct('deal_id')
-            ->count('deal_id');
+            });
+
+        if (!empty($this->vacancyFilter)) {
+            $coldQuery->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+        }
+
+        $coldSearchCount = $coldQuery->distinct('deal_id')->count('deal_id');
 
         if ($coldSearchCount > 0) {
             $rows[] = [
