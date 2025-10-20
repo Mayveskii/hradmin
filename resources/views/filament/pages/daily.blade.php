@@ -94,7 +94,6 @@
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Категория</label>
                 <select wire:model.live="categoryId" 
                         class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white">
-                    <option value="">Все</option>
                     @foreach($this->getCategoryOptions() as $id => $name)
                         <option value="{{ $id }}">{{ $name }}</option>
                     @endforeach

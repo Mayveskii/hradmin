@@ -101,10 +101,14 @@ class DailyReport extends Page
             7 => 'Претензии'
         ];
         
+        $options = [
+            '' => 'Все категории'
+        ];
+        
         foreach ($categories as $categoryId) {
             if ($categoryId === null || $categoryId === '') {
                 // Категория никогда не была установлена (новые сделки)
-                $options[''] = 'Не указана (новые сделки)';
+                $options['new'] = 'Не указана (новые сделки)';
             } elseif ($categoryId === 0) {
                 // Категория была установлена, но потом сброшена в "по умолчанию"
                 $options[0] = 'Не указана (сброшена)';
@@ -154,7 +158,11 @@ class DailyReport extends Page
         }
         
         if (!empty($categoryId)) {
-            $query->where('category_id', $categoryId);
+            if ($categoryId === 'new') {
+                $query->whereNull('category_id');
+            } else {
+                $query->where('category_id', $categoryId);
+            }
         }
         
         if (!empty($this->vacancyFilter)) {
@@ -363,7 +371,11 @@ class DailyReport extends Page
         }
         
         if (!empty($this->categoryId)) {
-            $query->where('category_id', $this->categoryId);
+            if ($this->categoryId === 'new') {
+                $query->whereNull('category_id');
+            } else {
+                $query->where('category_id', $this->categoryId);
+            }
         }
         
         return $query->distinct()
