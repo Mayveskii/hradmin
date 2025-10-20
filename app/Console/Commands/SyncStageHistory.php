@@ -151,7 +151,6 @@ class SyncStageHistory extends Command
                     // Динамический rate limiting с обработкой ошибок
                     $this->handleRateLimit();
                 }
-            }
 
             $finishTime = now();
             $status->update([
