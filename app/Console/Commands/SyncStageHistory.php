@@ -503,7 +503,7 @@ class SyncStageHistory extends Command
             foreach (array_chunk($missingDealIds, 10) as $chunk) {
                 foreach ($chunk as $dealId) {
                     $this->info("Processing missing deal ID: {$dealId}");
-                    $processed = $this->syncDealStageHistory($client, $dealId);
+                    $processed = $this->syncSingleDeal($client, $dealId);
                     $totalProcessed += $processed;
                 }
                 $this->handleRateLimit();
@@ -545,7 +545,7 @@ class SyncStageHistory extends Command
         
         foreach ($newDeals as $dealId) {
             try {
-                $this->syncDealStageHistory($client, $dealId);
+                $this->syncSingleDeal($client, $dealId);
                 $totalProcessed++;
             } catch (\Exception $e) {
                 $errors[] = "Deal {$dealId}: " . $e->getMessage();
@@ -561,7 +561,7 @@ class SyncStageHistory extends Command
             try {
                 // Check if deal was actually modified
                 if ($this->isDealActuallyModified($client, $dealId, $lastSyncAt)) {
-                    $this->syncDealStageHistory($client, $dealId);
+                    $this->syncSingleDeal($client, $dealId);
                     $totalProcessed++;
                 } else {
                     $this->info("Deal {$dealId} not actually modified, skipping");
@@ -645,6 +645,66 @@ class SyncStageHistory extends Command
         
         // Compare timestamps
         return $bitrixDateModify > $localDateModify;
+    }
+
+    /**
+     * Синхронизировать отдельную сделку
+     */
+    private function syncSingleDeal(Bitrix24Client $client, int $dealId): int
+    {
+        try {
+            $batch = [];
+            $stageSync = new StageSyncService($client);
+            
+            // Получаем историю стадий для сделки
+            foreach ($client->listAllStageHistory(['OWNER_ID' => $dealId]) as $page) {
+                if (isset($page['error'])) {
+                    $this->error("API error for deal {$dealId}: " . json_encode($page));
+                    return 0;
+                }
+                
+                $result = $page['result'] ?? [];
+                if (empty($result)) continue;
+                
+                foreach ($result as $item) {
+                    $dealId = (int) ($item['__deal_id'] ?? $item['OWNER_ID'] ?? $item['ENTITY_ID'] ?? $item['DEAL_ID'] ?? 0);
+                    $stageId = (string) ($item['__stage_id'] ?? $item['STAGE_ID'] ?? $item['STATUS_ID'] ?? '');
+                    $changedAt = $item['__ts'] ?? $item['CREATED_TIME'] ?? $item['CREATED_DATE'] ?? $item['MODIFY_TIME'] ?? null;
+                    
+                    if (!$dealId || !$stageId || !$changedAt) continue;
+                    
+                    $changedAt = \Carbon\Carbon::parse($changedAt);
+                    $stageName = $stageSync->getStageName($stageId);
+                    
+                    $batch[] = [
+                        'deal_id' => $dealId,
+                        'stage_id' => $stageId,
+                        'stage_name' => $stageName,
+                        'changed_at' => $changedAt,
+                        'synced_at' => now(),
+                    ];
+                }
+            }
+            
+            if (!empty($batch)) {
+                // Синхронизируем детали сделки
+                $this->syncDealDetails($client, [$dealId]);
+                
+                // Сохраняем в БД
+                DealStageSnapshot::upsert(
+                    $batch,
+                    ['deal_id', 'changed_at', 'stage_id'],
+                    ['synced_at', 'stage_name']
+                );
+                
+                return count($batch);
+            }
+            
+            return 0;
+        } catch (\Exception $e) {
+            $this->error("Error syncing deal {$dealId}: " . $e->getMessage());
+            return 0;
+        }
     }
 
 }
