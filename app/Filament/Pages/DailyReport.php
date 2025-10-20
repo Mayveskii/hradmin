@@ -131,7 +131,8 @@ class DailyReport extends Page
         $date = $this->reportDate ?? now()->toDateString();
         $responsibleId = $this->responsibleId ?? '';
         $categoryId = $this->categoryId ?? '';
-        $cacheKey = "daily_report:{$date}:{$responsibleId}:{$categoryId}";
+        $vacancy = $this->vacancyFilter ?? '';
+        $cacheKey = "daily_report:{$date}:{$responsibleId}:{$categoryId}:{$vacancy}";
         
         return Cache::remember($cacheKey, now()->addMinutes(2), function () use ($date, $responsibleId, $categoryId) {
             $statusesCache = Cache::get('b24:statuses:v1', []);

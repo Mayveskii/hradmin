@@ -117,7 +117,8 @@ class WeeklyReport extends Page
     public function getRows(): array
     {
         $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
-        $cacheKey = "weekly_report:{$weekStart}";
+        $vacancy = $this->vacancyFilter ?? '';
+        $cacheKey = "weekly_report:{$weekStart}:{$vacancy}";
         
         return Cache::remember($cacheKey, now()->addMinutes(2), function () use ($weekStart) {
             $statusesCache = Cache::get('b24:statuses:v1', []);
