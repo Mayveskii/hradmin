@@ -348,7 +348,7 @@ class DailyReport extends Page
             ->where('vacancy_title', '!=', '')
             ->whereDate('changed_at', $date);
             
-        // Применяем дополнительные фильтры
+        // Применяем дополнительные фильтры (кроме вакансии, чтобы избежать цикла)
         if (!empty($this->responsibleId)) {
             $query->where('assigned_by_id', $this->responsibleId);
         }

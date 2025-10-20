@@ -330,11 +330,6 @@ class WeeklyReport extends Page
         $query = DealStageSnapshot::whereNotNull('vacancy_title')
             ->where('vacancy_title', '!=', '')
             ->whereBetween('changed_at', [$start, $end]);
-            
-        // Применяем фильтр по вакансии (если уже выбран)
-        if (!empty($this->vacancyFilter)) {
-            $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
-        }
         
         return $query->distinct()
             ->pluck('vacancy_title', 'vacancy_title')
