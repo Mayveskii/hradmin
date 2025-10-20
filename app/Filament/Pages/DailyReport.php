@@ -122,6 +122,7 @@ class DailyReport extends Page
     {
         $this->responsibleId = '';
         $this->categoryId = '';
+        $this->vacancyFilter = '';
     }
     
 
@@ -340,13 +341,6 @@ class DailyReport extends Page
             ->distinct()
             ->pluck('vacancy_title', 'vacancy_title')
             ->toArray();
-    }
-    
-    public function resetFilters(): void
-    {
-        $this->responsibleId = '';
-        $this->categoryId = '';
-        $this->vacancyFilter = '';
     }
 
 }
