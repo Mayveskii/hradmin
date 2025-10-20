@@ -11,6 +11,7 @@ class DealStageSnapshot extends Model
     protected $fillable = [
         'deal_id',
         'stage_id',
+        'stage_name',
         'changed_at',
         'synced_at',
         'deal_title',

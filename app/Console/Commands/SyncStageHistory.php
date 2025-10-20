@@ -95,9 +95,12 @@ class SyncStageHistory extends Command
                             continue;
                         }
 
+                        $stageName = $stageSync->getStageName($stageId);
+                        
                         $batch[] = [
                             'deal_id' => (int) $dealId,
                             'stage_id' => (string) $stageId,
+                            'stage_name' => $stageName,
                             'changed_at' => $changedAt,
                             'synced_at' => now(),
                         ];
@@ -109,9 +112,6 @@ class SyncStageHistory extends Command
                     if (!empty($dealIds)) {
                         $this->syncDealDetails($client, array_unique($dealIds));
                     }
-                    
-                    // Синхронизируем названия стадий для новых записей
-                    $this->syncStageNames($stageSync, $batch);
 
                     if (!empty($batch)) {
                         // Проверяем дубликаты перед upsert с нормализацией временных зон
@@ -139,7 +139,7 @@ class SyncStageHistory extends Command
                             DealStageSnapshot::upsert(
                                 $newBatch,
                                 ['deal_id', 'changed_at', 'stage_id'], // уникальные поля
-                                ['synced_at'] // поля для обновления
+                                ['synced_at', 'stage_name'] // поля для обновления
                             );
                             $totalProcessed += count($newBatch);
                             $this->info("Processed batch: {$totalProcessed} records (пропущено дубликатов: " . (count($batch) - count($newBatch)) . ")");
@@ -202,34 +202,6 @@ class SyncStageHistory extends Command
         }
     }
     
-    private function syncStageNames(StageSyncService $stageSync, array $batch): void
-    {
-        if (empty($batch)) return;
-        
-        $this->info("Синхронизируем названия стадий для " . count($batch) . " записей");
-        
-        $stageNames = [];
-        foreach ($batch as $item) {
-            $stageId = $item['stage_id'] ?? null;
-            if ($stageId) {
-                $stageName = $stageSync->getStageName($stageId);
-                if ($stageName) {
-                    $stageNames[$stageId] = $stageName;
-                }
-            }
-        }
-        
-        if (!empty($stageNames)) {
-            // Обновляем названия стадий в базе данных
-            foreach ($stageNames as $stageId => $stageName) {
-                DealStageSnapshot::where('stage_id', $stageId)
-                    ->whereNull('stage_name')
-                    ->update(['stage_name' => $stageName]);
-            }
-            
-            $this->info("Обновлено названий стадий: " . count($stageNames));
-        }
-    }
 
     private function syncDealDetails(Bitrix24Client $client, array $dealIds): void
     {

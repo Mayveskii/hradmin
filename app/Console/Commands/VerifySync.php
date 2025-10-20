@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\DealStageSnapshot;
 use App\Services\Bitrix24Client;
+use App\Services\StageSyncService;
 use Illuminate\Console\Command;
 
 class VerifySync extends Command
@@ -98,6 +99,10 @@ class VerifySync extends Command
                 $missingDealIds = array_diff($bitrixDealIds, $dbDealIds);
                 $drift = count($bitrixDealIds) > 0 ? (count($missingDealIds) / count($bitrixDealIds)) * 100 : 0;
                 $this->info(sprintf("Final Drift: %.2f%% (acceptable < 1%%)", $drift));
+                
+                // Проверяем названия стадий
+                $this->info("Проверяем названия стадий...");
+                $this->verifyStageNames();
                 
                 return 0;
             }
@@ -279,6 +284,43 @@ class VerifySync extends Command
         ]);
         
         return $synced;
+    }
+    
+    private function verifyStageNames(): void
+    {
+        $stageSync = new StageSyncService();
+        
+        // Получаем записи без названий стадий
+        $recordsWithoutNames = DealStageSnapshot::whereNull('stage_name')
+            ->where('synced_at', '>=', now()->subDays(7))
+            ->count();
+            
+        if ($recordsWithoutNames > 0) {
+            $this->warn("Найдено {$recordsWithoutNames} записей без названий стадий за последнюю неделю");
+            
+            // Получаем уникальные stage_id без названий
+            $stageIds = DealStageSnapshot::whereNull('stage_name')
+                ->where('synced_at', '>=', now()->subDays(7))
+                ->distinct()
+                ->pluck('stage_id')
+                ->toArray();
+                
+            $this->info("Проверяем " . count($stageIds) . " уникальных стадий...");
+            
+            $foundStages = 0;
+            foreach ($stageIds as $stageId) {
+                $stageName = $stageSync->getStageName($stageId);
+                if ($stageName) {
+                    $foundStages++;
+                } else {
+                    $this->warn("Стадия {$stageId} не найдена в Bitrix24");
+                }
+            }
+            
+            $this->info("Найдено названий для {$foundStages} из " . count($stageIds) . " стадий");
+        } else {
+            $this->info("Все записи имеют названия стадий");
+        }
     }
 }
 
