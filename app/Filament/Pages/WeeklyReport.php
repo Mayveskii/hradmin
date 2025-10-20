@@ -274,9 +274,10 @@ class WeeklyReport extends Page
             
             $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
         } else {
-            // Читаем deal_id из snapshots
+            // Читаем deal_id из snapshots (только «полные» слепки с деталями)
             $query = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
-                ->where('stage_id', $stageId);
+                ->where('stage_id', $stageId)
+                ->whereNotNull('deal_title');
             
             // Применить фильтр по вакансии
             if (!empty($this->vacancyFilter)) {
