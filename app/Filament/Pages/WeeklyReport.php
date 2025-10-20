@@ -181,9 +181,6 @@ class WeeklyReport extends Page
         $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
             ->whereBetween('changed_at', [$start, $end]);
             
-        // Учитываем только «полные» слепки с деталями (как в Daily)
-        $query->whereNotNull('deal_title');
-
         // Применяем фильтр по вакансии
         if (!empty($this->vacancyFilter)) {
             $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
