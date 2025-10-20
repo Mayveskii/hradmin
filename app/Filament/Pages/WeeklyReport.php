@@ -299,10 +299,17 @@ class WeeklyReport extends Page
         $baseUrl = rtrim(config('services.bitrix24.base_url', env('B24_BASE_URL', '')), '/');
         
         foreach ($dealIds as $dealId) {
-            // Получаем детали сделки из БД (любая последняя запись по сделке)
+            // Получаем детали сделки из БД: сначала последнюю «полную» запись (с заголовком), затем безопасный fallback
             $dealData = DealStageSnapshot::where('deal_id', $dealId)
+                ->whereNotNull('deal_title')
                 ->orderBy('changed_at', 'desc')
                 ->first();
+
+            if (!$dealData) {
+                $dealData = DealStageSnapshot::where('deal_id', $dealId)
+                    ->orderBy('changed_at', 'desc')
+                    ->first();
+            }
 
             // Timeline: читаем все переходы для этой сделки из БД
             $timeline = $this->getDealTimeline((int) $dealId, $hrFunnel, $statusesCache, $stageColors);
