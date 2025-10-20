@@ -312,4 +312,9 @@ class WeeklyReport extends Page
             ->pluck('vacancy_title', 'vacancy_title')
             ->toArray();
     }
+    
+    public function resetFilters(): void
+    {
+        $this->vacancyFilter = '';
+    }
 }
