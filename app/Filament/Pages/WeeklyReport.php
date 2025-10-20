@@ -23,7 +23,7 @@ class WeeklyReport extends Page
 
     public function mount(): void
     {
-        $this->weekStart = request()->query('weekStart', now()->startOfWeek()->toDateString());
+        $this->weekStart = request()->query('weekStart', null);
     }
     
     protected function getHeaderActions(): array
@@ -123,13 +123,14 @@ class WeeklyReport extends Page
 
     protected function fetchWeekly(string $weekStart, array $statusesCache, array $hrFunnel): array
     {
-        $start = \Illuminate\Support\Carbon::parse($weekStart)->startOfWeek();
-        $end = (clone $start)->endOfWeek();
-
         // Читаем из deal_stage_snapshots (локальная БД)
-        $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
-            ->whereBetween('changed_at', [$start, $end])
-            ->groupBy('stage_id');
+        $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'));
+        if (!empty($weekStart)) {
+            $start = \Illuminate\Support\Carbon::parse($weekStart)->startOfWeek();
+            $end = (clone $start)->endOfWeek();
+            $query->whereBetween('changed_at', [$start, $end]);
+        }
+        $query->groupBy('stage_id');
 
         $results = $query->get();
 
@@ -153,27 +154,13 @@ class WeeklyReport extends Page
         }
 
         // Подсчитываем холодный поиск (сделки без ФИО)
-        $coldSearchCount = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
-            ->where(function($q) {
-                $q->whereNull('deal_title')
-                  ->orWhere('deal_title', 'LIKE', 'Сделка #%');
-            })
-            ->distinct('deal_id')
-            ->count('deal_id');
-
-        if ($coldSearchCount > 0) {
-            $rows[] = [
-                'week_start' => $start->toDateString(),
-                'unified_stage' => 'COLD_SEARCH',
-                'stage_label' => '🧊 Холодный поиск',
-                'category_id' => null,
-                'cnt' => $coldSearchCount,
-                'row_key' => $start->toDateString() . '|COLD_SEARCH',
-            ];
+        $query = DealStageSnapshot::query();
+        if (!empty($weekStart)) {
+            $start = \Illuminate\Support\Carbon::parse($weekStart)->startOfWeek();
+            $end = (clone $start)->endOfWeek();
+            $query->whereBetween('changed_at', [$start, $end]);
         }
-
-        // Подсчитываем холодный поиск (сделки без ФИО)
-        $coldSearchCount = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+        $coldSearchCount = $query
             ->where(function($q) {
                 $q->whereNull('deal_title')
                   ->orWhere('deal_title', 'LIKE', 'Сделка #%');
@@ -182,13 +169,14 @@ class WeeklyReport extends Page
             ->count('deal_id');
 
         if ($coldSearchCount > 0) {
+            $weekStartDate = !empty($weekStart) ? \Illuminate\Support\Carbon::parse($weekStart)->startOfWeek()->toDateString() : 'all';
             $rows[] = [
-                'week_start' => $start->toDateString(),
+                'week_start' => $weekStartDate,
                 'unified_stage' => 'COLD_SEARCH',
                 'stage_label' => '🧊 Холодный поиск',
                 'category_id' => null,
                 'cnt' => $coldSearchCount,
-                'row_key' => $start->toDateString() . '|COLD_SEARCH',
+                'row_key' => $weekStartDate . '|COLD_SEARCH',
             ];
         }
 
@@ -201,15 +189,19 @@ class WeeklyReport extends Page
 
     public function openStage(string $stageId): array
     {
-        $start = \Illuminate\Support\Carbon::parse($this->weekStart ?? now())->startOfWeek();
-        $end = (clone $start)->endOfWeek();
         $hrFunnel = config('hr_funnel', []);
         $statusesCache = Cache::get('b24:statuses:v1', []);
         $stageColors = config('stage_colors', []);
         
         // Обработка холодного поиска
         if ($stageId === 'COLD_SEARCH') {
-            $dealIds = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+            $query = DealStageSnapshot::query();
+            if (!empty($this->weekStart)) {
+                $start = \Illuminate\Support\Carbon::parse($this->weekStart)->startOfWeek();
+                $end = (clone $start)->endOfWeek();
+                $query->whereBetween('changed_at', [$start, $end]);
+            }
+            $dealIds = $query
                 ->where(function($q) {
                     $q->whereNull('deal_title')
                       ->orWhere('deal_title', 'LIKE', 'Сделка #%');
@@ -219,7 +211,13 @@ class WeeklyReport extends Page
                 ->toArray();
         } else {
             // Читаем deal_id из snapshots
-            $dealIds = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+            $query = DealStageSnapshot::query();
+            if (!empty($this->weekStart)) {
+                $start = \Illuminate\Support\Carbon::parse($this->weekStart)->startOfWeek();
+                $end = (clone $start)->endOfWeek();
+                $query->whereBetween('changed_at', [$start, $end]);
+            }
+            $dealIds = $query
                 ->where('stage_id', $stageId)
                 ->limit(200)
                 ->pluck('deal_id')
