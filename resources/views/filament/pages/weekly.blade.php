@@ -96,6 +96,27 @@
         </div>
     </x-filament::card>
 
+    {{-- Информация о фильтрации --}}
+    @if(isset($this->getRows()['filter_info']) && $this->getRows()['filter_info']['has_filters'])
+        <x-filament::card>
+            <div class="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+                <div class="flex items-center">
+                    <svg class="h-5 w-5 text-blue-600 dark:text-blue-400 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.707A1 1 0 013 7V4z"/>
+                    </svg>
+                    <div>
+                        <div class="text-sm font-medium text-blue-900 dark:text-blue-100">
+                            Активные фильтры: {{ $this->getRows()['filter_info']['active_filters'] }}
+                        </div>
+                        <div class="text-sm text-blue-700 dark:text-blue-300">
+                            Найдено записей: <span class="font-semibold">{{ $this->getRows()['filter_info']['total_filtered'] }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </x-filament::card>
+    @endif
+
     {{-- Таблица --}}
     <x-filament::card>
         <div class="overflow-x-auto">

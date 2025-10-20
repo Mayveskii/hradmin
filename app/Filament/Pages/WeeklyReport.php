@@ -194,6 +194,14 @@ class WeeklyReport extends Page
             return strcmp($a['stage_label'], $b['stage_label']);
         });
 
+        // Добавляем информацию о фильтрации
+        $totalFiltered = array_sum(array_column($rows, 'cnt'));
+        $rows['filter_info'] = [
+            'total_filtered' => $totalFiltered,
+            'has_filters' => !empty($this->vacancyFilter),
+            'active_filters' => $this->getActiveFiltersText()
+        ];
+
         return $rows;
     }
 
@@ -339,5 +347,16 @@ class WeeklyReport extends Page
     public function resetFilters(): void
     {
         $this->vacancyFilter = '';
+    }
+    
+    private function getActiveFiltersText(): string
+    {
+        $filters = [];
+        
+        if (!empty($this->vacancyFilter)) {
+            $filters[] = 'Вакансия: ' . $this->vacancyFilter;
+        }
+        
+        return implode(', ', $filters);
     }
 }

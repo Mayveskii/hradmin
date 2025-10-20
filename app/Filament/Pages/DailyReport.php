@@ -213,6 +213,14 @@ class DailyReport extends Page
             return strcmp($a['stage_label'], $b['stage_label']);
         });
 
+        // Добавляем информацию о фильтрации
+        $totalFiltered = array_sum(array_column($rows, 'cnt'));
+        $rows['filter_info'] = [
+            'total_filtered' => $totalFiltered,
+            'has_filters' => !empty($this->responsibleId) || !empty($this->categoryId) || !empty($this->vacancyFilter),
+            'active_filters' => $this->getActiveFiltersText()
+        ];
+
         return $rows;
     }
 
@@ -360,6 +368,26 @@ class DailyReport extends Page
         return $query->distinct()
             ->pluck('vacancy_title', 'vacancy_title')
             ->toArray();
+    }
+    
+    private function getActiveFiltersText(): string
+    {
+        $filters = [];
+        
+        if (!empty($this->responsibleId)) {
+            $user = \App\Models\User::find($this->responsibleId);
+            $filters[] = 'Ответственный: ' . ($user->name ?? 'ID ' . $this->responsibleId);
+        }
+        
+        if (!empty($this->categoryId)) {
+            $filters[] = 'Категория: ' . $this->categoryId;
+        }
+        
+        if (!empty($this->vacancyFilter)) {
+            $filters[] = 'Вакансия: ' . $this->vacancyFilter;
+        }
+        
+        return implode(', ', $filters);
     }
 
 }
