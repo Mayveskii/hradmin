@@ -5,6 +5,7 @@ namespace App\Providers;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Cache;
 use App\Services\Bitrix24Client;
+use Filament\Support\Facades\FilamentView;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -41,5 +42,10 @@ class AppServiceProvider extends ServiceProvider
                 return $map;
             });
         }
+
+        // Favicons into Filament head
+        FilamentView::registerRenderHook('panels::head.start', function () {
+            return view('favicons');
+        });
     }
 }
