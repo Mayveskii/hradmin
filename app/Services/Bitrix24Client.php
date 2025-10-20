@@ -309,6 +309,15 @@ class Bitrix24Client
         
         return $result;
     }
+
+    public function getDeal(int $dealId): array
+    {
+        $response = $this->get('crm.deal.get', ['id' => $dealId]);
+        if (isset($response['error'])) {
+            return $response;
+        }
+        return $response['result'] ?? [];
+    }
 }
 
 

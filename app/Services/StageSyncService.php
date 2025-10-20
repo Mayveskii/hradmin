@@ -62,6 +62,23 @@ class StageSyncService
     }
 
     /**
+     * Простой метод для получения всех статусов (совместимость с командой)
+     */
+    public function getAllStatuses(): array
+    {
+        $response = $this->client->getAllStatuses();
+        if (isset($response['error'])) {
+            return [];
+        }
+        
+        $stages = [];
+        foreach ($response as $status) {
+            $stages[$status['STATUS_ID']] = $status['NAME'];
+        }
+        return $stages;
+    }
+
+    /**
      * Получить стадии для всех категорий сделок
      */
     public function getStagesForAllCategories(): array

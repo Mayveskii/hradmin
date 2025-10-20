@@ -46,7 +46,7 @@ class SyncStageHistory extends Command
         
         // Синхронизируем названия стадий
         $this->info("Синхронизируем названия стадий...");
-        $stages = $stageSync->refreshStages();
+        $stages = $stageSync->getAllStatuses();
         $this->info("Синхронизировано " . count($stages) . " стадий");
         
         $filter = [];
