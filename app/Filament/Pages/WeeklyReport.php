@@ -128,6 +128,50 @@ class WeeklyReport extends Page
         });
     }
 
+    // Доступные недели (startOfWeek => метка вида 14.10–20.10.2025)
+    public function getAvailableWeeks(): array
+    {
+        $rows = DealStageSnapshot::select(DB::raw("date_trunc('week', changed_at)::date as week_start"))
+            ->groupBy(DB::raw("date_trunc('week', changed_at)::date"))
+            ->orderBy(DB::raw("date_trunc('week', changed_at)::date"), 'desc')
+            ->pluck('week_start')
+            ->toArray();
+
+        $options = [];
+        foreach ($rows as $ws) {
+            $start = \Carbon\Carbon::parse($ws)->startOfWeek();
+            $end = (clone $start)->endOfWeek();
+            $label = $start->format('d.m') . '–' . $end->format('d.m.Y');
+            $options[$start->toDateString()] = $label;
+        }
+        return $options;
+    }
+
+    // Установить неделю из произвольной даты
+    public function setWeek(string $date): void
+    {
+        $start = \Carbon\Carbon::parse($date)->startOfWeek()->toDateString();
+        $this->weekStart = $start;
+    }
+
+    public function previousWeek(): void
+    {
+        $curr = \Carbon\Carbon::parse($this->weekStart ?? now())->startOfWeek();
+        $this->weekStart = $curr->subWeek()->toDateString();
+    }
+
+    public function nextWeek(): void
+    {
+        $curr = \Carbon\Carbon::parse($this->weekStart ?? now())->startOfWeek();
+        $next = $curr->addWeek();
+        // Не уходим дальше последней недели с данными
+        $lastDate = DealStageSnapshot::latest('changed_at')->value('changed_at');
+        $lastWeekStart = $lastDate ? \Carbon\Carbon::parse($lastDate)->startOfWeek() : now()->startOfWeek();
+        if ($next->lte($lastWeekStart)) {
+            $this->weekStart = $next->toDateString();
+        }
+    }
+
     protected function fetchWeekly(string $weekStart, array $statusesCache, array $hrFunnel): array
     {
         $start = \Illuminate\Support\Carbon::parse($weekStart)->startOfWeek();
@@ -254,20 +298,25 @@ class WeeklyReport extends Page
         $baseUrl = rtrim(config('services.bitrix24.base_url', env('B24_BASE_URL', '')), '/');
         
         foreach ($dealIds as $dealId) {
-            // Получаем детали сделки из БД
+            // Получаем детали сделки из БД (любая последняя запись по сделке)
             $dealData = DealStageSnapshot::where('deal_id', $dealId)
-                ->whereNotNull('deal_title')
+                ->orderBy('changed_at', 'desc')
                 ->first();
-            
+
             // Timeline: читаем все переходы для этой сделки из БД
             $timeline = $this->getDealTimeline((int) $dealId, $hrFunnel, $statusesCache, $stageColors);
-            
+
+            $assignedId = $dealData->assigned_by_id ?? null;
+            $responsibleUrl = $assignedId
+                ? rtrim(config('services.bitrix24.profile_base_url', config('services.bitrix24.base_url')), '/') . '/company/personal/user/' . $assignedId . '/'
+                : '';
+
             $deals[] = [
                 'id' => (string) $dealId,
-                'title' => $dealData->deal_title ?? 'Сделка #' . $dealId,
-                'assigned' => (string) ($dealData->assigned_by_id ?? ''),
+                'title' => $dealData->deal_title ?? ('Сделка #' . $dealId),
+                'assigned' => (string) ($assignedId ?? ''),
                 'responsible' => $dealData->assigned_by_name ?? '',
-                'responsible_url' => $dealData->assigned_by_id ? rtrim(config('services.bitrix24.profile_base_url', config('services.bitrix24.base_url')), '/') . '/company/personal/user/' . $dealData->assigned_by_id . '/' : '',
+                'responsible_url' => $responsibleUrl,
                 'created' => '',
                 'phone' => $dealData->deal_phone ?? '',
                 'email' => $dealData->deal_email ?? '',
