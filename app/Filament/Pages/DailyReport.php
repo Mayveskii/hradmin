@@ -25,7 +25,11 @@ class DailyReport extends Page
 
     public function mount(): void
     {
-        $this->reportDate = request()->query('reportDate', null);
+        // По умолчанию показываем последний день с данными
+        $lastDate = DealStageSnapshot::latest('changed_at')->value('changed_at');
+        $defaultDate = $lastDate ? \Carbon\Carbon::parse($lastDate)->toDateString() : now()->toDateString();
+        
+        $this->reportDate = request()->query('reportDate', $defaultDate);
         $this->responsibleId = request()->query('responsibleId', '');
         $this->categoryId = request()->query('categoryId', '');
     }
@@ -137,10 +141,8 @@ class DailyReport extends Page
     protected function fetchDaily(string $date, array $statusesCache, array $hrFunnel, string $responsibleId = '', string $categoryId = ''): array
     {
         // Читаем из deal_stage_snapshots (локальная БД)
-        $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'));
-        if (!empty($date)) {
-            $query->whereDate('changed_at', $date);
-        }
+        $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
+            ->whereDate('changed_at', $date);
             
         // Применяем фильтры
         if (!empty($responsibleId)) {
@@ -175,11 +177,7 @@ class DailyReport extends Page
         }
 
         // Подсчитываем холодный поиск (сделки без ФИО)
-        $query = DealStageSnapshot::query();
-        if (!empty($date)) {
-            $query->whereDate('changed_at', $date);
-        }
-        $coldSearchCount = $query
+        $coldSearchCount = DealStageSnapshot::whereDate('changed_at', $date)
             ->where(function($q) {
                 $q->whereNull('deal_title')
                   ->orWhere('deal_title', 'LIKE', 'Сделка #%');
@@ -214,11 +212,7 @@ class DailyReport extends Page
         
         // Обработка холодного поиска
         if ($stageId === 'COLD_SEARCH') {
-            $query = DealStageSnapshot::query();
-            if (!empty($date)) {
-                $query->whereDate('changed_at', $date);
-            }
-            $dealIds = $query
+            $dealIds = DealStageSnapshot::whereDate('changed_at', $date)
                 ->where(function($q) {
                     $q->whereNull('deal_title')
                       ->orWhere('deal_title', 'LIKE', 'Сделка #%');
@@ -228,11 +222,7 @@ class DailyReport extends Page
                 ->toArray();
         } else {
             // Читаем deal_id из snapshots
-            $query = DealStageSnapshot::query();
-            if (!empty($date)) {
-                $query->whereDate('changed_at', $date);
-            }
-            $dealIds = $query
+            $dealIds = DealStageSnapshot::whereDate('changed_at', $date)
                 ->where('stage_id', $stageId)
                 ->limit(200)
                 ->pluck('deal_id')
