@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\DealStageSnapshot;
 use App\Models\SyncStatus;
 use App\Services\Bitrix24Client;
+use App\Services\StageSyncService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
@@ -40,6 +41,13 @@ class SyncStageHistory extends Command
         }
         
         $client = new Bitrix24Client();
+        $stageSync = new StageSyncService($client);
+        
+        // Синхронизируем названия стадий
+        $this->info("Синхронизируем названия стадий...");
+        $stages = $stageSync->refreshStages();
+        $this->info("Синхронизировано " . count($stages) . " стадий");
+        
         $filter = [];
         
         if (!$this->option('full') && $status->last_sync_at) {
@@ -101,6 +109,9 @@ class SyncStageHistory extends Command
                     if (!empty($dealIds)) {
                         $this->syncDealDetails($client, array_unique($dealIds));
                     }
+                    
+                    // Синхронизируем названия стадий для новых записей
+                    $this->syncStageNames($stageSync, $batch);
 
                     if (!empty($batch)) {
                         // Проверяем дубликаты перед upsert с нормализацией временных зон
@@ -191,6 +202,35 @@ class SyncStageHistory extends Command
         }
     }
     
+    private function syncStageNames(StageSyncService $stageSync, array $batch): void
+    {
+        if (empty($batch)) return;
+        
+        $this->info("Синхронизируем названия стадий для " . count($batch) . " записей");
+        
+        $stageNames = [];
+        foreach ($batch as $item) {
+            $stageId = $item['stage_id'] ?? null;
+            if ($stageId) {
+                $stageName = $stageSync->getStageName($stageId);
+                if ($stageName) {
+                    $stageNames[$stageId] = $stageName;
+                }
+            }
+        }
+        
+        if (!empty($stageNames)) {
+            // Обновляем названия стадий в базе данных
+            foreach ($stageNames as $stageId => $stageName) {
+                DealStageSnapshot::where('stage_id', $stageId)
+                    ->whereNull('stage_name')
+                    ->update(['stage_name' => $stageName]);
+            }
+            
+            $this->info("Обновлено названий стадий: " . count($stageNames));
+        }
+    }
+
     private function syncDealDetails(Bitrix24Client $client, array $dealIds): void
     {
         $this->info("Синхронизируем детали для " . count($dealIds) . " сделок");
