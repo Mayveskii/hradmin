@@ -130,6 +130,7 @@
                 </thead>
                 <tbody class="fi-ta-body divide-y divide-gray-200 dark:divide-white/10">
                     @forelse ($this->getRows() as $row)
+                        @if(isset($row['unified_stage']))
                         <tr class="fi-ta-row odd:bg-white even:bg-gray-50 dark:odd:bg-white/5 dark:even:bg-gray-800 cursor-pointer transition-all duration-150 hover:shadow-md" 
                             @click="openStage('{{ $row['unified_stage'] }}')">
                             <td class="fi-ta-cell px-6 py-4 whitespace-nowrap">{{ $row['week_start'] }}</td>
@@ -152,6 +153,7 @@
                                 </span>
                             </td>
                         </tr>
+                        @endif
                     @empty
                         <tr>
                             <td colspan="3" class="px-6 py-8 text-center text-base md:text-sm text-gray-600 dark:text-gray-300">
