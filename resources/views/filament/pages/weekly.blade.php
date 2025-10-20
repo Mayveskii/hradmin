@@ -133,7 +133,18 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="3" class="px-6 py-8 text-center text-base md:text-sm text-gray-600 dark:text-gray-300">Нет данных</td>
+                            <td colspan="3" class="px-6 py-8 text-center text-base md:text-sm text-gray-600 dark:text-gray-300">
+                                @if(isset($this->getRows()['empty_message']))
+                                    <div class="text-amber-600 dark:text-amber-400 font-medium">
+                                        {{ $this->getRows()['empty_message'] }}
+                                    </div>
+                                    <div class="text-sm text-gray-500 mt-2">
+                                        Попробуйте изменить фильтры или выбрать другую неделю
+                                    </div>
+                                @else
+                                    Нет данных
+                                @endif
+                            </td>
                         </tr>
                     @endforelse
                 </tbody>

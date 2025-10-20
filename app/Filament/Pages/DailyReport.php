@@ -165,6 +165,12 @@ class DailyReport extends Page
         $results = $query->get();
 
         if ($results->isEmpty()) {
+            // Если есть активный фильтр по вакансии, показываем специальное сообщение
+            if (!empty($this->vacancyFilter)) {
+                return [
+                    'empty_message' => "По вакансии '{$this->vacancyFilter}' в выбранную дату данных не найдено"
+                ];
+            }
             return [];
         }
 
@@ -336,9 +342,22 @@ class DailyReport extends Page
     
     public function getAvailableVacancies(): array
     {
-        return DealStageSnapshot::whereNotNull('vacancy_title')
+        $date = $this->reportDate ?? now()->toDateString();
+        
+        $query = DealStageSnapshot::whereNotNull('vacancy_title')
             ->where('vacancy_title', '!=', '')
-            ->distinct()
+            ->whereDate('changed_at', $date);
+            
+        // Применяем дополнительные фильтры
+        if (!empty($this->responsibleId)) {
+            $query->where('assigned_by_id', $this->responsibleId);
+        }
+        
+        if (!empty($this->categoryId)) {
+            $query->where('category_id', $this->categoryId);
+        }
+        
+        return $query->distinct()
             ->pluck('vacancy_title', 'vacancy_title')
             ->toArray();
     }

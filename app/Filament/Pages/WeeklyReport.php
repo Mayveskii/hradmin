@@ -146,6 +146,12 @@ class WeeklyReport extends Page
         $results = $query->get();
 
         if ($results->isEmpty()) {
+            // Если есть активный фильтр по вакансии, показываем специальное сообщение
+            if (!empty($this->vacancyFilter)) {
+                return [
+                    'empty_message' => "По вакансии '{$this->vacancyFilter}' в выбранную неделю данных не найдено"
+                ];
+            }
             return [];
         }
 
@@ -314,9 +320,23 @@ class WeeklyReport extends Page
     
     public function getAvailableVacancies(): array
     {
-        return DealStageSnapshot::whereNotNull('vacancy_title')
+        if (empty($this->weekStart)) {
+            return [];
+        }
+        
+        $start = \Illuminate\Support\Carbon::parse($this->weekStart)->startOfWeek();
+        $end = (clone $start)->endOfWeek();
+        
+        $query = DealStageSnapshot::whereNotNull('vacancy_title')
             ->where('vacancy_title', '!=', '')
-            ->distinct()
+            ->whereBetween('changed_at', [$start, $end]);
+            
+        // Применяем фильтр по вакансии (если уже выбран)
+        if (!empty($this->vacancyFilter)) {
+            $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+        }
+        
+        return $query->distinct()
             ->pluck('vacancy_title', 'vacancy_title')
             ->toArray();
     }
