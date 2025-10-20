@@ -247,23 +247,47 @@ class DailyReport extends Page
                     $q->whereNull('deal_title')
                       ->orWhere('deal_title', 'LIKE', 'Сделка #%');
                 });
-            
-            // Применить фильтр по вакансии
+
+            // Применить фильтры
+            if (!empty($this->responsibleId)) {
+                $query->where('assigned_by_id', $this->responsibleId);
+            }
+
+            if (!empty($this->categoryId)) {
+                if ($this->categoryId === 'new') {
+                    $query->whereNull('category_id');
+                } else {
+                    $query->where('category_id', $this->categoryId);
+                }
+            }
+
             if (!empty($this->vacancyFilter)) {
                 $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
-            
+
             $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
         } else {
             // Читаем deal_id из snapshots
             $query = DealStageSnapshot::whereDate('changed_at', $date)
                 ->where('stage_id', $stageId);
-            
-            // Применить фильтр по вакансии
+
+            // Применить фильтры
+            if (!empty($this->responsibleId)) {
+                $query->where('assigned_by_id', $this->responsibleId);
+            }
+
+            if (!empty($this->categoryId)) {
+                if ($this->categoryId === 'new') {
+                    $query->whereNull('category_id');
+                } else {
+                    $query->where('category_id', $this->categoryId);
+                }
+            }
+
             if (!empty($this->vacancyFilter)) {
                 $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
-            
+
             $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
         }
 
