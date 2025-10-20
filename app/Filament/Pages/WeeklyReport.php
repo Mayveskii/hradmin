@@ -20,6 +20,7 @@ class WeeklyReport extends Page
     protected static string $view = 'filament.pages.weekly';
 
     public ?string $weekStart = null;
+    public ?string $vacancyFilter = '';
 
     public function mount(): void
     {
@@ -28,6 +29,7 @@ class WeeklyReport extends Page
         $defaultWeekStart = $lastDate ? \Carbon\Carbon::parse($lastDate)->startOfWeek()->toDateString() : now()->startOfWeek()->toDateString();
         
         $this->weekStart = request()->query('weekStart', $defaultWeekStart);
+        $this->vacancyFilter = request()->query('vacancyFilter', '');
     }
     
     protected function getHeaderActions(): array
@@ -132,8 +134,14 @@ class WeeklyReport extends Page
 
         // Читаем из deal_stage_snapshots (локальная БД)
         $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
-            ->whereBetween('changed_at', [$start, $end])
-            ->groupBy('stage_id');
+            ->whereBetween('changed_at', [$start, $end]);
+            
+        // Применяем фильтр по вакансии
+        if (!empty($this->vacancyFilter)) {
+            $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+        }
+        
+        $query->groupBy('stage_id');
 
         $results = $query->get();
 
@@ -241,6 +249,12 @@ class WeeklyReport extends Page
                 'phone' => $dealData->deal_phone ?? '',
                 'email' => $dealData->deal_email ?? '',
                 'source' => $dealData->source_description ?? 'Не указан',
+                'vacancy_title' => $dealData->vacancy_title ?? 'Не указано',
+                'candidate_name' => $dealData->candidate_name ?? 'Не указано',
+                'candidate_age' => $dealData->candidate_age ?? null,
+                'candidate_profession' => $dealData->candidate_profession ?? 'Не указано',
+                'candidate_experience' => $dealData->candidate_experience ?? 'Не указано',
+                'candidate_skills' => $dealData->candidate_skills ?? 'Не указано',
                 'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
                 'progress' => $this->calculateProgress(count($timeline)),
                 'timeline' => $timeline,
@@ -288,5 +302,14 @@ class WeeklyReport extends Page
         }
 
         return $timeline;
+    }
+    
+    public function getAvailableVacancies(): array
+    {
+        return DealStageSnapshot::whereNotNull('vacancy_title')
+            ->where('vacancy_title', '!=', '')
+            ->distinct()
+            ->pluck('vacancy_title', 'vacancy_title')
+            ->toArray();
     }
 }

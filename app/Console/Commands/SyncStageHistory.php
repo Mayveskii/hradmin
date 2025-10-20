@@ -6,6 +6,7 @@ use App\Models\DealStageSnapshot;
 use App\Models\SyncStatus;
 use App\Services\Bitrix24Client;
 use App\Services\StageSyncService;
+use App\Services\VacancyDataExtractor;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
@@ -227,7 +228,7 @@ class SyncStageHistory extends Command
                 try {
                         $response = $client->get($method, [
                             'filter' => ['ID' => $chunk],
-                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'SOURCE_ID', 'UF_CRM_1758696624647', 'COMPANY_ID']
+                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'SOURCE_ID', 'UF_CRM_1758696624647', 'COMPANY_ID', 'UF_CRM_HH_TITLE_VACANCY', 'COMMENTS']
                         ]);
                     
                     $this->info("Ответ API: " . json_encode($response, JSON_UNESCAPED_UNICODE));
@@ -268,6 +269,15 @@ class SyncStageHistory extends Command
                         $contactIds[] = $deal['CONTACT_ID'] ?? null;
                         $companyIds[] = $deal['COMPANY_ID'] ?? null;
                         
+                        // Извлечь данные о вакансии
+                        $vacancyTitle = $deal['UF_CRM_HH_TITLE_VACANCY'] ?? null;
+                        $comments = $deal['COMMENTS'] ?? '';
+                        
+                        $vacancyData = [];
+                        if (!empty($comments)) {
+                            $vacancyData = VacancyDataExtractor::extract($comments);
+                        }
+                        
                         // Сохраняем базовые данные сразу
                             DealStageSnapshot::where('deal_id', $dealId)
                                 ->update([
@@ -277,6 +287,12 @@ class SyncStageHistory extends Command
                                     'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
                                     'source_id' => $deal['SOURCE_ID'] ?? null,
                                     'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
+                                    'vacancy_title' => $vacancyTitle,
+                                    'candidate_name' => $vacancyData['candidate_name'] ?? null,
+                                    'candidate_age' => $vacancyData['candidate_age'] ?? null,
+                                    'candidate_profession' => $vacancyData['candidate_profession'] ?? null,
+                                    'candidate_experience' => $vacancyData['candidate_experience'] ?? null,
+                                    'candidate_skills' => $vacancyData['candidate_skills'] ?? null,
                                 ]);
                     }
                     

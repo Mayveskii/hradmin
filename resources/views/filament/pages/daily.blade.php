@@ -100,6 +100,16 @@
                     @endforeach
                 </select>
             </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Вакансия</label>
+                <select wire:model.live="vacancyFilter" 
+                        class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white">
+                    <option value="">Все вакансии</option>
+                    @foreach($this->getAvailableVacancies() as $vacancy)
+                        <option value="{{ $vacancy }}">{{ $vacancy }}</option>
+                    @endforeach
+                </select>
+            </div>
             <div class="flex items-end">
                 <button wire:click="resetFilters" 
                         class="w-full px-4 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 flex items-center justify-center gap-2">
@@ -313,6 +323,48 @@
                                            class="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 underline font-semibold"
                                            x-text="currentDeal.responsible"></a>
                                     </dd>
+                                </div>
+                            </div>
+                            
+                            <!-- Вакансия -->
+                            <div class="flex items-start space-x-3" x-show="currentDeal.vacancy_title && currentDeal.vacancy_title !== 'Не указано'">
+                                <div class="flex-shrink-0">
+                                    <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2-2v2m8 0V6a2 2 0 012 2v6a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2V6"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <dt class="text-base font-medium text-gray-500 dark:text-gray-400">Вакансия</dt>
+                                    <dd class="mt-1 text-lg text-gray-900 dark:text-white" x-text="currentDeal.vacancy_title"></dd>
+                                </div>
+                            </div>
+                            
+                            <!-- Кандидат -->
+                            <div class="flex items-start space-x-3" x-show="currentDeal.candidate_name && currentDeal.candidate_name !== 'Не указано'">
+                                <div class="flex-shrink-0">
+                                    <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <dt class="text-base font-medium text-gray-500 dark:text-gray-400">Кандидат</dt>
+                                    <dd class="mt-1 text-lg text-gray-900 dark:text-white">
+                                        <span x-text="currentDeal.candidate_name"></span>
+                                        <span x-show="currentDeal.candidate_age" class="text-gray-500" x-text="' (' + currentDeal.candidate_age + ' лет)'"></span>
+                                    </dd>
+                                </div>
+                            </div>
+                            
+                            <!-- Профессия -->
+                            <div class="flex items-start space-x-3" x-show="currentDeal.candidate_profession && currentDeal.candidate_profession !== 'Не указано'">
+                                <div class="flex-shrink-0">
+                                    <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <dt class="text-base font-medium text-gray-500 dark:text-gray-400">Профессия</dt>
+                                    <dd class="mt-1 text-lg text-gray-900 dark:text-white" x-text="currentDeal.candidate_profession"></dd>
                                 </div>
                             </div>
                         </dl>

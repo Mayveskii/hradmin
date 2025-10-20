@@ -22,6 +22,7 @@ class DailyReport extends Page
     public ?string $reportDate = null;
     public ?string $responsibleId = null;
     public ?string $categoryId = null;
+    public ?string $vacancyFilter = '';
 
     public function mount(): void
     {
@@ -32,6 +33,7 @@ class DailyReport extends Page
         $this->reportDate = request()->query('reportDate', $defaultDate);
         $this->responsibleId = request()->query('responsibleId', '');
         $this->categoryId = request()->query('categoryId', '');
+        $this->vacancyFilter = request()->query('vacancyFilter', '');
     }
     
     protected function getHeaderActions(): array
@@ -153,6 +155,10 @@ class DailyReport extends Page
             $query->where('category_id', $categoryId);
         }
         
+        if (!empty($this->vacancyFilter)) {
+            $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+        }
+        
         $query->groupBy('stage_id');
 
         $results = $query->get();
@@ -264,6 +270,12 @@ class DailyReport extends Page
                 'phone' => $dealData->deal_phone ?? '',
                 'email' => $dealData->deal_email ?? '',
                 'source' => $dealData->source_description ?? 'Не указан',
+                'vacancy_title' => $dealData->vacancy_title ?? 'Не указано',
+                'candidate_name' => $dealData->candidate_name ?? 'Не указано',
+                'candidate_age' => $dealData->candidate_age ?? null,
+                'candidate_profession' => $dealData->candidate_profession ?? 'Не указано',
+                'candidate_experience' => $dealData->candidate_experience ?? 'Не указано',
+                'candidate_skills' => $dealData->candidate_skills ?? 'Не указано',
                 'bitrix_url' => $baseUrl . '/crm/deal/details/' . $dealId . '/',
                 'progress' => $this->calculateProgress(count($timeline)),
                 'timeline' => $timeline,
@@ -311,6 +323,15 @@ class DailyReport extends Page
         }
 
         return $timeline;
+    }
+    
+    public function getAvailableVacancies(): array
+    {
+        return DealStageSnapshot::whereNotNull('vacancy_title')
+            ->where('vacancy_title', '!=', '')
+            ->distinct()
+            ->pluck('vacancy_title', 'vacancy_title')
+            ->toArray();
     }
 
 }
