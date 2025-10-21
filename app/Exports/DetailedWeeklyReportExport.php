@@ -61,6 +61,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'cold_search' => $isColdSearch ? '✓' : '',
                 'source' => $deal->source_description ?? 'Не указан',
                 'city' => $deal->city ?? '',
+                'vacancy_title' => $deal->vacancy_title ?? '',
                 'week_start' => $start->toDateString(),
             ]);
         }

@@ -58,6 +58,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'cold_search' => $isColdSearch ? '✓' : '',
                 'source' => $deal->source_description ?? 'Не указан',
                 'city' => $deal->city ?? '',
+                'vacancy_title' => $deal->vacancy_title ?? '',
                 'date' => $this->date,
             ]);
         }
