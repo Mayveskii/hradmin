@@ -59,6 +59,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'source' => $deal->source_description ?? 'Не указан',
                 'city' => $deal->city ?? '',
                 'vacancy_title' => $deal->vacancy_title ?? '',
+                'customer_name' => $deal->customer_name ?? '',
                 'date' => $this->date,
             ]);
         }

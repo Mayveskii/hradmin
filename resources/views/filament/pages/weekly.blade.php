@@ -57,7 +57,7 @@
         },
         
         copyDealInfo(deal) {
-            const info = `ID: ${deal.id}\nНазвание: ${deal.title}\nТелефон: ${deal.phone}\nEmail: ${deal.email}\nОтветственный: ${deal.responsible}\nИсточник: ${deal.source}\nВакансия: ${deal.vacancy_title}`;
+            const info = `ID: ${deal.id}\nНазвание: ${deal.title}\nТелефон: ${deal.phone}\nEmail: ${deal.email}\nОтветственный: ${deal.responsible}\nИсточник: ${deal.source}\nВакансия: ${deal.vacancy_title}\nЗаказчик: ${deal.customer_name}`;
             navigator.clipboard.writeText(info).then(() => {
                 alert('Информация скопирована в буфер обмена!');
             });

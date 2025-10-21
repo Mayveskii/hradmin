@@ -284,6 +284,7 @@ class SyncStageHistory extends Command
                         
                         // Собираем ID для батч-запросов
                         $userIds[] = $deal['ASSIGNED_BY_ID'] ?? null;
+                        $customerIds[] = $deal['UF_CRM_1731319113'] ?? null;
                         $contactIds[] = $deal['CONTACT_ID'] ?? null;
                         $companyIds[] = $deal['COMPANY_ID'] ?? null;
                         
@@ -320,7 +321,6 @@ class SyncStageHistory extends Command
                                 'city' => $deal['UF_CRM_VAC_CITY'] ?? null,
                                 'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
                                 'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? null,
-                                'customer_name' => $deal['UF_CRM_1731319113'] ?? null,
                                 'candidate_name' => $vacancyData['candidate_name'] ?? null,
                                 'candidate_age' => $vacancyData['candidate_age'] ?? null,
                                 'candidate_profession' => $vacancyData['candidate_profession'] ?? null,
@@ -330,9 +330,10 @@ class SyncStageHistory extends Command
                     }
                     
                     // БАТЧ-ЗАПРОСЫ: получаем всех пользователей и контакты ОДНИМ ЗАПРОСОМ
-                    if (!empty($userIds)) {
-                        $this->info("Получаем пользователей: " . count(array_filter($userIds)));
-                        $usersResponse = $client->get('user.get', ['ID' => array_filter($userIds)]);
+                    if (!empty($userIds) || !empty($customerIds)) {
+                        $allUserIds = array_unique(array_filter(array_merge($userIds, $customerIds)));
+                        $this->info("Получаем пользователей: " . count($allUserIds));
+                        $usersResponse = $client->get('user.get', ['ID' => $allUserIds]);
                         $users = [];
                         if (isset($usersResponse['result'])) {
                             foreach ($usersResponse['result'] as $user) {
@@ -345,6 +346,14 @@ class SyncStageHistory extends Command
                             if (!empty($deal['ASSIGNED_BY_ID']) && isset($users[$deal['ASSIGNED_BY_ID']])) {
                                 DealStageSnapshot::where('deal_id', $deal['ID'])
                                     ->update(['assigned_by_name' => $users[$deal['ASSIGNED_BY_ID']]]);
+                            }
+                        }
+                        
+                        // Обновляем имена заказчиков
+                        foreach ($result as $deal) {
+                            if (!empty($deal['UF_CRM_1731319113']) && isset($users[$deal['UF_CRM_1731319113']])) {
+                                DealStageSnapshot::where('deal_id', $deal['ID'])
+                                    ->update(['customer_name' => $users[$deal['UF_CRM_1731319113']]]);
                             }
                         }
                     }
