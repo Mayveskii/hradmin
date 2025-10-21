@@ -88,6 +88,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Холодный поиск',
             'Источник',
             'Город',
+            'Вакансия',
             'Дата',
         ];
     }
@@ -121,7 +122,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Q' => 15, // Холодный поиск
             'R' => 20, // Источник
             'S' => 15, // Город
-            'T' => 12, // Дата
+            'T' => 30, // Вакансия
+            'U' => 12, // Дата
         ];
     }
 

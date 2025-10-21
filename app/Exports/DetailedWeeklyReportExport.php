@@ -91,6 +91,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'Холодный поиск',
             'Источник',
             'Город',
+            'Вакансия',
             'Неделя',
         ];
     }
@@ -124,7 +125,8 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'Q' => 15, // Холодный поиск
             'R' => 20, // Источник
             'S' => 15, // Город
-            'T' => 12, // Неделя
+            'T' => 30, // Вакансия
+            'U' => 12, // Неделя
         ];
     }
 
