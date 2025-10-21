@@ -28,6 +28,7 @@ class DealStageSnapshot extends Model
         'candidate_profession',
         'candidate_experience',
         'candidate_skills',
+        'customer_name',
     ];
 
     protected $casts = [

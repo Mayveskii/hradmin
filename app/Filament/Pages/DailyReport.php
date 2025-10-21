@@ -344,6 +344,7 @@ class DailyReport extends Page
                 'source' => $dealData->source_description ?? 'Не указан',
                 'city' => $dealData->city ?? '',
                 'vacancy_title' => $dealData->vacancy_title ?? 'Не указано',
+                'customer_name' => $dealData->customer_name ?? 'Не указано',
                 'candidate_name' => $dealData->candidate_name ?? 'Не указано',
                 'candidate_age' => $dealData->candidate_age ?? null,
                 'candidate_profession' => $dealData->candidate_profession ?? 'Не указано',

@@ -28,7 +28,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
         
         // Получаем все сделки за неделю
         $deals = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
-            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'source_description', 'city', 'vacancy_title')
+            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'source_description', 'city', 'vacancy_title', 'customer_name')
             ->distinct('deal_id')
             ->get();
 
@@ -92,6 +92,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'Источник',
             'Город',
             'Вакансия',
+            'Заказчик',
             'Неделя',
         ];
     }
@@ -126,7 +127,8 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'R' => 20, // Источник
             'S' => 15, // Город
             'T' => 30, // Вакансия
-            'U' => 12, // Неделя
+            'U' => 20, // Заказчик
+            'V' => 12, // Неделя
         ];
     }
 

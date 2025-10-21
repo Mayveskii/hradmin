@@ -25,7 +25,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         
         // Получаем все сделки за день
         $deals = DealStageSnapshot::whereDate('changed_at', $this->date)
-            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'source_description', 'city', 'vacancy_title')
+            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'source_description', 'city', 'vacancy_title', 'customer_name')
             ->distinct('deal_id')
             ->get();
 
@@ -89,6 +89,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Источник',
             'Город',
             'Вакансия',
+            'Заказчик',
             'Дата',
         ];
     }
@@ -123,7 +124,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'R' => 20, // Источник
             'S' => 15, // Город
             'T' => 30, // Вакансия
-            'U' => 12, // Дата
+            'U' => 20, // Заказчик
+            'V' => 12, // Дата
         ];
     }
 
