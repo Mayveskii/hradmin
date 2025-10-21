@@ -109,11 +109,6 @@ class SyncStageHistory extends Command
                         $dealIds[] = (int) $dealId;
                     }
                 
-                    // Синхронизируем детали сделок
-                    if (!empty($dealIds)) {
-                        $this->syncDealDetails($client, array_unique($dealIds));
-                    }
-
                     if (!empty($batch)) {
                         // Проверяем дубликаты перед upsert с нормализацией временных зон
                         $existingKeys = DealStageSnapshot::whereIn('deal_id', array_column($batch, 'deal_id'))
@@ -147,6 +142,11 @@ class SyncStageHistory extends Command
                         } else {
                             $this->info("Все записи уже синхронизированы, пропускаем");
                         }
+                    }
+
+                    // Синхронизируем детали сделок (всегда, даже если батч пустой)
+                    if (!empty($dealIds)) {
+                        $this->syncDealDetails($client, array_unique($dealIds));
                     }
 
                     // Динамический rate limiting с обработкой ошибок
@@ -279,13 +279,26 @@ class SyncStageHistory extends Command
                         }
                         
                         // Сохраняем базовые данные сразу
-                            DealStageSnapshot::where('deal_id', $dealId)
-                                ->update([
-                                    'deal_title' => $deal['TITLE'] ?? '',
-                                    'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
-                                    'category_id' => $deal['CATEGORY_ID'] ?? null,
-                                    'source_description' => $deal['SOURCE_DESCRIPTION'] ?? 'Не указан',
-                                    'source_id' => $deal['SOURCE_ID'] ?? null,
+                        $sourceDescription = $deal['SOURCE_DESCRIPTION'] ?? null;
+                        $sourceId = $deal['SOURCE_ID'] ?? null;
+                        
+                        // Если SOURCE_DESCRIPTION пустой, используем маппинг по SOURCE_ID
+                        if (empty($sourceDescription) && !empty($sourceId)) {
+                            $sourceMapping = config('source_mapping', []);
+                            $sourceDescription = $sourceMapping[$sourceId] ?? $sourceId;
+                        }
+                        
+                        if (empty($sourceDescription)) {
+                            $sourceDescription = 'Не указан';
+                        }
+                        
+                        DealStageSnapshot::where('deal_id', $dealId)
+                            ->update([
+                                'deal_title' => $deal['TITLE'] ?? '',
+                                'assigned_by_id' => $deal['ASSIGNED_BY_ID'] ?? null,
+                                'category_id' => $deal['CATEGORY_ID'] ?? null,
+                                'source_description' => $sourceDescription,
+                                'source_id' => $sourceId,
                                     'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
                                     'vacancy_title' => $vacancyTitle,
                                     'candidate_name' => $vacancyData['candidate_name'] ?? null,
