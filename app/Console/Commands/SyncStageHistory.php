@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Cache;
 
 class SyncStageHistory extends Command
 {
-    protected $signature = 'app:sync-stage-history {--full : Full sync from scratch} {--gap-analysis : Find and sync missing deals}';
+    protected $signature = 'app:sync-stage-history {--full : Full sync from scratch} {--gap-analysis : Find and sync missing deals} {--force-update-details : Force update deal details for all existing deals}';
     protected $description = 'Sync stage history from Bitrix24 to local DB';
 
     public function handle(): int
@@ -30,6 +30,17 @@ class SyncStageHistory extends Command
         $status->update(['status' => 'running']);
         $this->info("Starting sync at {$startTime}");
 
+        // Force Update Details Mode
+        if ($this->option('force-update-details')) {
+            try {
+                return $this->handleForceUpdateDetails($status, $startTime);
+            } catch (\Throwable $e) {
+                $status->update(['status' => 'failed', 'errors' => $e->getMessage()]);
+                $this->error("Force Update Details failed: " . $e->getMessage());
+                return 1;
+            }
+        }
+        
         // Gap Analysis Mode
         if ($this->option('gap-analysis')) {
             try {
@@ -717,6 +728,55 @@ class SyncStageHistory extends Command
         } catch (\Exception $e) {
             $this->error("Error syncing deal {$dealId}: " . $e->getMessage());
             return 0;
+        }
+    }
+
+    /**
+     * Handle Force Update Details Mode - update details for all existing deals
+     */
+    private function handleForceUpdateDetails(SyncStatus $status, \Carbon\Carbon $startTime): int
+    {
+        $this->info("🔄 Force Update Details Mode: Updating details for all existing deals...");
+        
+        try {
+            $client = new Bitrix24Client();
+            
+            // Get all deal IDs from local DB
+            $this->info("Fetching all deal IDs from local DB...");
+            $dealIds = DealStageSnapshot::distinct()->pluck('deal_id')->toArray();
+            $this->info("Found " . count($dealIds) . " deals in local DB");
+            
+            if (empty($dealIds)) {
+                $this->info("No deals found in local DB");
+                $status->update(['status' => 'success']);
+                return 0;
+            }
+            
+            // Update details for all deals
+            $this->info("Updating details for " . count($dealIds) . " deals...");
+            $totalProcessed = 0;
+            
+            foreach (array_chunk($dealIds, 50) as $chunk) {
+                $this->info("Processing chunk of " . count($chunk) . " deals...");
+                $this->syncDealDetails($client, $chunk);
+                $totalProcessed += count($chunk);
+                $this->handleRateLimit();
+            }
+            
+            $finishTime = now();
+            $status->update([
+                'status' => 'success',
+                'last_sync_at' => $finishTime,
+                'total_records' => $totalProcessed,
+            ]);
+            
+            $this->info("✅ Force Update Details completed: {$totalProcessed} deals processed in " . $startTime->diffInSeconds($finishTime) . "s");
+            return 0;
+            
+        } catch (\Throwable $e) {
+            $status->update(['status' => 'failed', 'errors' => $e->getMessage()]);
+            $this->error("Force Update Details failed: " . $e->getMessage());
+            return 1;
         }
     }
 
