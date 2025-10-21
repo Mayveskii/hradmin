@@ -246,7 +246,7 @@ class SyncStageHistory extends Command
                 try {
                         $response = $client->get($method, [
                             'filter' => ['ID' => $chunk],
-                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'SOURCE_ID', 'UF_CRM_1758696624647', 'COMPANY_ID', 'UF_CRM_HH_TITLE_VACANCY', 'COMMENTS']
+                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'SOURCE_ID', 'UF_CRM_1758696624647', 'COMPANY_ID', 'UF_CRM_HH_TITLE_VACANCY', 'COMMENTS', 'ADDRESS_CITY']
                         ]);
                     
                     $this->info("Ответ API: " . json_encode($response, JSON_UNESCAPED_UNICODE));
@@ -317,14 +317,15 @@ class SyncStageHistory extends Command
                                 'category_id' => $deal['CATEGORY_ID'] ?? null,
                                 'source_description' => $sourceDescription,
                                 'source_id' => $sourceId,
-                                    'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
-                                    'vacancy_title' => $vacancyTitle,
-                                    'candidate_name' => $vacancyData['candidate_name'] ?? null,
-                                    'candidate_age' => $vacancyData['candidate_age'] ?? null,
-                                    'candidate_profession' => $vacancyData['candidate_profession'] ?? null,
-                                    'candidate_experience' => $vacancyData['candidate_experience'] ?? null,
-                                    'candidate_skills' => $vacancyData['candidate_skills'] ?? null,
-                                ]);
+                                'city' => $deal['ADDRESS_CITY'] ?? null,
+                                'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
+                                'vacancy_title' => $vacancyTitle,
+                                'candidate_name' => $vacancyData['candidate_name'] ?? null,
+                                'candidate_age' => $vacancyData['candidate_age'] ?? null,
+                                'candidate_profession' => $vacancyData['candidate_profession'] ?? null,
+                                'candidate_experience' => $vacancyData['candidate_experience'] ?? null,
+                                'candidate_skills' => $vacancyData['candidate_skills'] ?? null,
+                            ]);
                     }
                     
                     // БАТЧ-ЗАПРОСЫ: получаем всех пользователей и контакты ОДНИМ ЗАПРОСОМ
