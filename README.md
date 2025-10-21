@@ -68,6 +68,7 @@ python3 -c 'import json; d=json.load(open("/tmp/statuses.json","rb")); res=d.get
 USE_ETL=false
 USE_TRINO=false
 B24_BASE_URL=https://your.bitrix24.ru/rest/123/xxx/
+B24_PROFILE_BASE_URL=https://your.bitrix24.ru
 B24_STATUS_TTL_MIN=15
 CACHE_STORE=redis  # или database
 ```
