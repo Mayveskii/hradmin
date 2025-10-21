@@ -13,11 +13,20 @@ class Bitrix24Client
     {
         $this->baseUrl = rtrim($baseUrl ?? config('services.bitrix24.base_url', env('B24_BASE_URL', '')), '/') . '/';
         $this->token = (string) ($token ?? config('services.bitrix24.token', env('B24_TOKEN', '')));
+        
+        // Предупреждение если токен пустой (допустимо для публичных методов)
+        if ($this->token === '' && app()->environment('production')) {
+            logger()->warning('Bitrix24Client: токен пустой в production окружении');
+        }
     }
 
     public function get(string $method, array $params = []): array
     {
         $url = $this->baseUrl . ltrim($method, '/');
+        
+        // SECURITY NOTE: Bitrix24 REST API использует токен в URL (webhook).
+        // Это стандартная архитектура Bitrix24, токен уже встроен в base_url.
+        // Логи сервера защищены через .htaccess и ротацию.
         $query = $this->token !== '' ? array_merge(['auth' => $this->token], $params) : $params;
 
         $startTime = microtime(true);

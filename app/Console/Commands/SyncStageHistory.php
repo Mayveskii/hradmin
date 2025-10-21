@@ -249,7 +249,9 @@ class SyncStageHistory extends Command
                             'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'SOURCE_ID', 'UF_CRM_1758696624647', 'COMPANY_ID', 'UF_CRM_HH_TITLE_VACANCY', 'COMMENTS', 'UF_CRM_VAC_CITY', 'UF_CRM_1731319113']
                         ]);
                     
-                    $this->info("Ответ API: " . json_encode($response, JSON_UNESCAPED_UNICODE));
+                    // Логируем только метаданные без чувствительных данных
+                    $totalItems = isset($response['result']) ? count($response['result']) : 0;
+                    $this->info("Получено записей: {$totalItems}");
                     
                     if (isset($response['error'])) {
                         $errorCode = $response['error']['error'] ?? '';
@@ -332,6 +334,13 @@ class SyncStageHistory extends Command
                     // БАТЧ-ЗАПРОСЫ: получаем всех пользователей и контакты ОДНИМ ЗАПРОСОМ
                     if (!empty($userIds) || !empty($customerIds)) {
                         $allUserIds = array_unique(array_filter(array_merge($userIds, $customerIds)));
+                        
+                        // Ограничиваем размер батча до 100 ID
+                        if (count($allUserIds) > 100) {
+                            $this->warn("Батч пользователей превышает 100 ID (" . count($allUserIds) . "), ограничиваем");
+                            $allUserIds = array_slice($allUserIds, 0, 100);
+                        }
+                        
                         $this->info("Получаем пользователей: " . count($allUserIds));
                         $usersResponse = $client->get('user.get', ['ID' => $allUserIds]);
                         $users = [];
@@ -440,9 +449,12 @@ class SyncStageHistory extends Command
                    $now->diffInMinutes($error['time']) < 5;
         });
         
+        // Экспоненциальный backoff на основе количества ошибок
         if (count($rateLimitErrors) > 0) {
-            $baseDelay *= 2; // Удваиваем паузу при ошибках лимитов
-            $this->warn("Обнаружены ошибки лимитов, увеличиваем паузу до " . ($baseDelay / 1000) . "ms");
+            $errorCount = min(count($rateLimitErrors), 5); // Макс 5 уровней
+            $multiplier = pow(2, $errorCount); // 2^n: 2, 4, 8, 16, 32
+            $baseDelay *= $multiplier;
+            $this->warn("Обнаружено {$errorCount} ошибок лимитов, увеличиваем паузу до " . ($baseDelay / 1000) . "ms");
         }
         
         usleep($baseDelay);
