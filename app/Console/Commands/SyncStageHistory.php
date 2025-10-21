@@ -76,6 +76,13 @@ class SyncStageHistory extends Command
             // Full sync: last 90 days to avoid overwhelming Bitrix
             $this->info("Full sync from last 90 days");
             $changedDeals = $this->getChangedDeals($client, now()->subDays(90));
+            
+            // ПРИНУДИТЕЛЬНО обновляем детали для всех измененных сделок
+            $this->info("Updating details for " . count($changedDeals) . " changed deals...");
+            foreach (array_chunk($changedDeals, 50) as $chunk) {
+                $this->syncDealDetails($client, $chunk);
+                $this->handleRateLimit();
+            }
         }
 
         $totalProcessed = 0;
