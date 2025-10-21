@@ -25,7 +25,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         
         // Получаем все сделки за день
         $deals = DealStageSnapshot::whereDate('changed_at', $this->date)
-            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id')
+            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'city')
             ->distinct('deal_id')
             ->get();
 
@@ -57,6 +57,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'rejected_by_client' => in_array('C1:9', $stages) ? '✓' : '',
                 'cold_search' => $isColdSearch ? '✓' : '',
                 'source' => $deal->source_description ?? 'Не указан',
+                'city' => $deal->city ?? '',
                 'date' => $this->date,
             ]);
         }
@@ -85,6 +86,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Отказ заказчика',
             'Холодный поиск',
             'Источник',
+            'Город',
             'Дата',
         ];
     }
@@ -117,7 +119,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'P' => 15, // Отказ заказчика
             'Q' => 15, // Холодный поиск
             'R' => 20, // Источник
-            'S' => 12, // Дата
+            'S' => 15, // Город
+            'T' => 12, // Дата
         ];
     }
 

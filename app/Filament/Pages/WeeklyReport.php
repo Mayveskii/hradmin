@@ -333,6 +333,7 @@ class WeeklyReport extends Page
                 'phone' => $dealData->deal_phone ?? '',
                 'email' => $dealData->deal_email ?? '',
                 'source' => $dealData->source_description ?? 'Не указан',
+                'city' => $dealData->city ?? '',
                 'vacancy_title' => $dealData->vacancy_title ?? 'Не указано',
                 'candidate_name' => $dealData->candidate_name ?? 'Не указано',
                 'candidate_age' => $dealData->candidate_age ?? null,
