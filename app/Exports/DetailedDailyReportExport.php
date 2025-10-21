@@ -25,7 +25,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         
         // Получаем все сделки за день
         $deals = DealStageSnapshot::whereDate('changed_at', $this->date)
-            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'city')
+            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'source_description', 'city', 'vacancy_title')
             ->distinct('deal_id')
             ->get();
 
