@@ -319,7 +319,7 @@ class SyncStageHistory extends Command
                                 'source_id' => $sourceId,
                                 'city' => $deal['UF_CRM_VAC_CITY'] ?? null,
                                 'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
-                                'vacancy_title' => $vacancyTitle,
+                                'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? null,
                                 'candidate_name' => $vacancyData['candidate_name'] ?? null,
                                 'candidate_age' => $vacancyData['candidate_age'] ?? null,
                                 'candidate_profession' => $vacancyData['candidate_profession'] ?? null,
