@@ -13,10 +13,12 @@ use Illuminate\Support\Collection;
 class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths
 {
     protected string $weekStart;
+    protected ?string $vacancyFilter;
 
-    public function __construct(string $weekStart)
+    public function __construct(string $weekStart, ?string $vacancyFilter = null)
     {
         $this->weekStart = $weekStart;
+        $this->vacancyFilter = $vacancyFilter;
     }
 
     public function collection()
@@ -26,11 +28,16 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
         $start = \Illuminate\Support\Carbon::parse($this->weekStart)->startOfWeek();
         $end = (clone $start)->endOfWeek();
         
-        // Получаем все сделки за неделю
-        $deals = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
-            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'source_description', 'city', 'vacancy_title', 'customer_name')
-            ->distinct('deal_id')
-            ->get();
+        // Получаем все сделки за неделю с фильтрами
+        $query = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'source_description', 'city', 'vacancy_title', 'customer_name');
+            
+        // Применяем фильтр по вакансии
+        if (!empty($this->vacancyFilter)) {
+            $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+        }
+        
+        $deals = $query->distinct('deal_id')->get();
 
         foreach ($deals as $deal) {
             // Получаем все этапы для этой сделки за неделю

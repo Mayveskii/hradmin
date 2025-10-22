@@ -66,7 +66,7 @@ class WeeklyReport extends Page
         
         $filename = 'HR_Report_Weekly_Detailed_' . $weekStart . '.xlsx';
         
-        return Excel::download(new DetailedWeeklyReportExport($weekStart), $filename);
+        return Excel::download(new DetailedWeeklyReportExport($weekStart, $this->vacancyFilter), $filename);
     }
     
 

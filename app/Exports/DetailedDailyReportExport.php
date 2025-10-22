@@ -13,21 +13,44 @@ use Illuminate\Support\Collection;
 class DetailedDailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths
 {
     protected string $date;
+    protected ?string $responsibleId;
+    protected ?string $categoryId;
+    protected ?string $vacancyFilter;
 
-    public function __construct(string $date)
+    public function __construct(string $date, ?string $responsibleId = null, ?string $categoryId = null, ?string $vacancyFilter = null)
     {
         $this->date = $date;
+        $this->responsibleId = $responsibleId;
+        $this->categoryId = $categoryId;
+        $this->vacancyFilter = $vacancyFilter;
     }
 
     public function collection()
     {
         $collection = collect();
         
-        // Получаем все сделки за день
-        $deals = DealStageSnapshot::whereDate('changed_at', $this->date)
-            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'source_description', 'city', 'vacancy_title', 'customer_name')
-            ->distinct('deal_id')
-            ->get();
+        // Получаем все сделки за день с фильтрами
+        $query = DealStageSnapshot::whereDate('changed_at', $this->date)
+            ->select('deal_id', 'deal_title', 'deal_phone', 'deal_email', 'assigned_by_name', 'source_id', 'source_description', 'city', 'vacancy_title', 'customer_name', 'assigned_by_id', 'category_id');
+            
+        // Применяем фильтры
+        if (!empty($this->responsibleId)) {
+            $query->where('assigned_by_id', $this->responsibleId);
+        }
+        
+        if (!empty($this->categoryId)) {
+            if ($this->categoryId === 'new') {
+                $query->whereNull('category_id');
+            } else {
+                $query->where('category_id', $this->categoryId);
+            }
+        }
+        
+        if (!empty($this->vacancyFilter)) {
+            $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+        }
+        
+        $deals = $query->distinct('deal_id')->get();
 
         foreach ($deals as $deal) {
             // Получаем все этапы для этой сделки за день

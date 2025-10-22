@@ -70,7 +70,7 @@ class DailyReport extends Page
         
         $filename = 'HR_Report_Daily_Detailed_' . $date . '.xlsx';
         
-        return Excel::download(new DetailedDailyReportExport($date), $filename);
+        return Excel::download(new DetailedDailyReportExport($date, $this->responsibleId, $this->categoryId, $this->vacancyFilter), $filename);
     }
     
     
