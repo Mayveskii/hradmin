@@ -45,7 +45,7 @@ class WeeklyReport extends Page
                 ->label('📊 Детальный отчёт')
                 ->action('exportDetailedExcel')
                 ->color('gray')
-                ->extraAttributes(['class' => 'bg-gradient-to-r from-gray-800 to-gray-900 hover:from-gray-900 hover:to-black text-white shadow-lg shadow-gray-800/25 border border-gray-700/20'])
+                ->extraAttributes(['class' => 'bg-gradient-to-r from-gray-800 to-gray-900 hover:from-gray-900 hover:to-black text-black shadow-lg shadow-gray-800/25 border border-gray-700/20'])
                 ->icon('heroicon-o-table-cells'),
         ];
     }
