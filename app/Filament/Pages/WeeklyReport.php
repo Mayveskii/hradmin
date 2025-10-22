@@ -215,6 +215,27 @@ class WeeklyReport extends Page
             ];
         }
 
+        // Подсчитываем отобранных кандидатов (включая C1:NEW, исключая отказы)
+        $selectedQuery = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+            ->whereNotIn('stage_id', ['C1:LOSE', 'C1:9', 'C1:13', 'C1:14', 'C1:15']);
+
+        if (!empty($this->vacancyFilter)) {
+            $selectedQuery->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+        }
+
+        $selectedCount = $selectedQuery->distinct('deal_id')->count('deal_id');
+
+        if ($selectedCount > 0) {
+            array_unshift($rows, [
+                'week_start' => $start->toDateString(),
+                'unified_stage' => 'SELECTED',
+                'stage_label' => '✓ Отобрано',
+                'category_id' => null,
+                'cnt' => $selectedCount,
+                'row_key' => $start->toDateString() . '|SELECTED',
+            ]);
+        }
+
         // Подсчитываем холодный поиск (сделки без ФИО) с учётом активных фильтров
         $coldQuery = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
             ->where(function($q) {

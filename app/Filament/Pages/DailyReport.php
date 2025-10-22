@@ -198,6 +198,39 @@ class DailyReport extends Page
             ];
         }
 
+        // Подсчитываем отобранных кандидатов (включая C1:NEW, исключая отказы)
+        $selectedQuery = DealStageSnapshot::whereDate('changed_at', $date)
+            ->whereNotIn('stage_id', ['C1:LOSE', 'C1:9', 'C1:13', 'C1:14', 'C1:15']);
+
+        if (!empty($responsibleId)) {
+            $selectedQuery->where('assigned_by_id', $responsibleId);
+        }
+
+        if (!empty($categoryId)) {
+            if ($categoryId === 'new') {
+                $selectedQuery->whereNull('category_id');
+            } else {
+                $selectedQuery->where('category_id', $categoryId);
+            }
+        }
+
+        if (!empty($this->vacancyFilter)) {
+            $selectedQuery->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+        }
+
+        $selectedCount = $selectedQuery->distinct('deal_id')->count('deal_id');
+
+        if ($selectedCount > 0) {
+            array_unshift($rows, [
+                'report_date' => $date,
+                'unified_stage' => 'SELECTED',
+                'stage_label' => '✓ Отобрано',
+                'category_id' => null,
+                'cnt' => $selectedCount,
+                'row_key' => $date . '|SELECTED',
+            ]);
+        }
+
         // Подсчитываем холодный поиск (сделки без ФИО) с теми же фильтрами
         $coldQuery = DealStageSnapshot::whereDate('changed_at', $date)
             ->where(function($q) {
