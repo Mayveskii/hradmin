@@ -42,12 +42,14 @@ class DailyReport extends Page
             Action::make('export')
                 ->label('📥 Сводный отчёт')
                 ->action('exportExcel')
-                ->color('success')
+                ->color('warning')
+                ->extraAttributes(['class' => 'bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white shadow-lg shadow-orange-500/25 border border-orange-400/20'])
                 ->icon('heroicon-o-arrow-down-tray'),
             Action::make('exportDetailed')
                 ->label('📊 Детальный отчёт')
                 ->action('exportDetailedExcel')
-                ->color('info')
+                ->color('warning')
+                ->extraAttributes(['class' => 'bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white shadow-lg shadow-orange-500/25 border border-orange-400/20'])
                 ->icon('heroicon-o-table-cells'),
         ];
     }
