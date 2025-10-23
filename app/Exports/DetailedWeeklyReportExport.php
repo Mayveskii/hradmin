@@ -7,11 +7,12 @@ use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
-use Maatwebsite\Excel\Concerns\WithAutoFilter;
+use Maatwebsite\Excel\Concerns\WithEvents;
+use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Illuminate\Support\Collection;
 
-class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithAutoFilter
+class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithEvents
 {
     protected string $weekStart;
     protected ?string $vacancyFilter;
@@ -141,9 +142,14 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
         ];
     }
 
-    public function autoFilter(): string
+    public function registerEvents(): array
     {
-        return 'A1:V1'; // Диапазон для автофильтра (включая заголовки)
+        return [
+            AfterSheet::class => function(AfterSheet $event) {
+                // Применяем автофильтр ко всем колонкам
+                $event->sheet->getDelegate()->setAutoFilter('A1:V1');
+            },
+        ];
     }
 
 }
