@@ -55,6 +55,11 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'phone' => $deal->deal_phone ?? '',
                 'email' => $deal->deal_email ?? '',
                 'responsible' => $deal->assigned_by_name ?? '',
+                'source' => $deal->source_description ?? 'Не указан',
+                'city' => $deal->city ?? '',
+                'customer_name' => $deal->customer_name ?? '',
+                'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
+                'week_start' => $start->toDateString(),
                 'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
                 'selected' => !empty(array_diff($stages, ['C1:LOSE', 'C1:9', 'C1:13', 'C1:14', 'C1:15'])) ? '✓' : '',
                 'interview_planned' => in_array('C1:3', $stages) ? '✓' : '',
@@ -68,11 +73,6 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'rejected_after_interview' => in_array('C1:14', $stages) ? '✓' : '',
                 'rejected_by_client' => in_array('C1:9', $stages) ? '✓' : '',
                 'cold_search' => $isColdSearch ? '✓' : '',
-                'source' => $deal->source_description ?? 'Не указан',
-                'city' => $deal->city ?? '',
-                'customer_name' => $deal->customer_name ?? '',
-                'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
-                'week_start' => $start->toDateString(),
             ]);
         }
         
@@ -86,6 +86,11 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'Телефон',
             'Email',
             'Ответственный',
+            'Источник',
+            'Город',
+            'Заказчик',
+            'ФИО кандидата',
+            'Неделя',
             'Просмотрено',
             'Отобрано',
             'Интервью запланировано',
@@ -99,11 +104,6 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'Отказ после интервью',
             'Отказ заказчика',
             'Холодный поиск',
-            'Источник',
-            'Город',
-            'Заказчик',
-            'ФИО кандидата',
-            'Неделя',
         ];
     }
 
@@ -121,24 +121,24 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'B' => 15, // Телефон
             'C' => 25, // Email
             'D' => 20, // Ответственный
-            'E' => 12, // Просмотрено
-            'F' => 12, // Отобрано
-            'G' => 20, // Интервью запланировано
-            'H' => 20, // Интервью завершено
-            'I' => 18, // Передано заказчику
-            'J' => 25, // Собеседование у заказчика
-            'K' => 20, // Предложение о работе
-            'L' => 15, // Трудоустроен
-            'M' => 12, // Отказ сразу
-            'N' => 18, // Отказ после отклика
-            'O' => 18, // Отказ после интервью
-            'P' => 15, // Отказ заказчика
-            'Q' => 15, // Холодный поиск
-            'R' => 20, // Источник
-            'S' => 15, // Город
-            'T' => 20, // Заказчик
-            'U' => 25, // ФИО
-            'V' => 12, // Неделя
+            'E' => 20, // Источник
+            'F' => 15, // Город
+            'G' => 20, // Заказчик
+            'H' => 25, // ФИО
+            'I' => 12, // Неделя
+            'J' => 12, // Просмотрено
+            'K' => 12, // Отобрано
+            'L' => 20, // Интервью запланировано
+            'M' => 20, // Интервью завершено
+            'N' => 18, // Передано заказчику
+            'O' => 25, // Собеседование у заказчика
+            'P' => 20, // Предложение о работе
+            'Q' => 15, // Трудоустроен
+            'R' => 12, // Отказ сразу
+            'S' => 18, // Отказ после отклика
+            'T' => 18, // Отказ после интервью
+            'U' => 15, // Отказ заказчика
+            'V' => 15, // Холодный поиск
         ];
     }
 
