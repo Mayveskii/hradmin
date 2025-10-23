@@ -64,7 +64,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             $isColdSearch = empty($deal->deal_title) || str_starts_with($deal->deal_title, 'Сделка #');
             
             $collection->push([
-                'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
+                'vacancy_title' => $deal->vacancy_title ?? '',
                 'phone' => $deal->deal_phone ?? '',
                 'email' => $deal->deal_email ?? '',
                 'responsible' => $deal->assigned_by_name ?? '',
@@ -83,8 +83,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'cold_search' => $isColdSearch ? '✓' : '',
                 'source' => $deal->source_description ?? 'Не указан',
                 'city' => $deal->city ?? '',
-                'vacancy_title' => $deal->vacancy_title ?? '',
                 'customer_name' => $deal->customer_name ?? '',
+                'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
                 'date' => $this->date,
             ]);
         }
@@ -95,7 +95,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     public function headings(): array
     {
         return [
-            'ФИО кандидата',
+            'Вакансия',
             'Телефон',
             'Email',
             'Ответственный',
@@ -114,8 +114,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Холодный поиск',
             'Источник',
             'Город',
-            'Вакансия',
             'Заказчик',
+            'ФИО кандидата',
             'Дата',
         ];
     }
@@ -130,7 +130,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     public function columnWidths(): array
     {
         return [
-            'A' => 25, // ФИО
+            'A' => 30, // Вакансия
             'B' => 15, // Телефон
             'C' => 25, // Email
             'D' => 20, // Ответственный
@@ -149,8 +149,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Q' => 15, // Холодный поиск
             'R' => 20, // Источник
             'S' => 15, // Город
-            'T' => 30, // Вакансия
-            'U' => 20, // Заказчик
+            'T' => 20, // Заказчик
+            'U' => 25, // ФИО
             'V' => 12, // Дата
         ];
     }
