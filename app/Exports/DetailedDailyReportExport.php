@@ -7,10 +7,11 @@ use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
+use Maatwebsite\Excel\Concerns\WithAutoFilter;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Illuminate\Support\Collection;
 
-class DetailedDailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths
+class DetailedDailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithAutoFilter
 {
     protected string $date;
     protected ?string $responsibleId;
@@ -151,6 +152,11 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'U' => 20, // Заказчик
             'V' => 12, // Дата
         ];
+    }
+
+    public function autoFilter(): string
+    {
+        return 'A1:V1'; // Диапазон для автофильтра (включая заголовки)
     }
 
 }

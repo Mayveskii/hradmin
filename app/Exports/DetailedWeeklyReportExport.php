@@ -7,10 +7,11 @@ use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
+use Maatwebsite\Excel\Concerns\WithAutoFilter;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Illuminate\Support\Collection;
 
-class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths
+class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithAutoFilter
 {
     protected string $weekStart;
     protected ?string $vacancyFilter;
@@ -138,6 +139,11 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'U' => 20, // Заказчик
             'V' => 12, // Неделя
         ];
+    }
+
+    public function autoFilter(): string
+    {
+        return 'A1:V1'; // Диапазон для автофильтра (включая заголовки)
     }
 
 }
