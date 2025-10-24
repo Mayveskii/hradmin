@@ -149,11 +149,43 @@ class SyncStageHistory extends Command
                         });
 
                         if (!empty($newBatch)) {
+                            // Получаем данные сделок для заполнения новых записей
+                            $dealIds = array_unique(array_column($newBatch, 'deal_id'));
+                            $dealDataMap = [];
+                            
+                            foreach ($dealIds as $dealId) {
+                                $dealData = DealStageSnapshot::where('deal_id', $dealId)
+                                    ->whereNotNull('deal_title')
+                                    ->orderBy('changed_at', 'desc')
+                                    ->first();
+                                
+                                if ($dealData) {
+                                    $dealDataMap[$dealId] = [
+                                        'deal_title' => $dealData->deal_title,
+                                        'source_description' => $dealData->source_description,
+                                        'assigned_by_id' => $dealData->assigned_by_id,
+                                        'category_id' => $dealData->category_id,
+                                        'source_id' => $dealData->source_id,
+                                        'city' => $dealData->city,
+                                        'vacancy_title' => $dealData->vacancy_title,
+                                        'candidate_name' => $dealData->candidate_name,
+                                        'customer_name' => $dealData->customer_name,
+                                    ];
+                                }
+                            }
+                            
+                            // Заполняем новые записи данными сделок
+                            foreach ($newBatch as &$item) {
+                                if (isset($dealDataMap[$item['deal_id']])) {
+                                    $item = array_merge($item, $dealDataMap[$item['deal_id']]);
+                                }
+                            }
+                            
                             // Используем upsert с правильными уникальными полями
                             DealStageSnapshot::upsert(
                                 $newBatch,
                                 ['deal_id', 'changed_at', 'stage_id'], // уникальные поля
-                                ['synced_at', 'stage_name'] // поля для обновления
+                                ['synced_at', 'stage_name', 'deal_title', 'source_description', 'assigned_by_id', 'category_id', 'source_id', 'city', 'vacancy_title', 'candidate_name', 'customer_name'] // поля для обновления
                             );
                             $totalProcessed += count($newBatch);
                             $this->info("Processed batch: {$totalProcessed} records (пропущено дубликатов: " . (count($batch) - count($newBatch)) . ")");
@@ -744,11 +776,32 @@ class SyncStageHistory extends Command
                 // Синхронизируем детали сделки
                 $this->syncDealDetails($client, [$dealId]);
                 
+                // Получаем данные сделки для заполнения новых записей
+                $dealData = DealStageSnapshot::where('deal_id', $dealId)
+                    ->whereNotNull('deal_title')
+                    ->orderBy('changed_at', 'desc')
+                    ->first();
+                
+                // Заполняем новые записи данными сделки
+                if ($dealData) {
+                    foreach ($batch as &$item) {
+                        $item['deal_title'] = $dealData->deal_title;
+                        $item['source_description'] = $dealData->source_description;
+                        $item['assigned_by_id'] = $dealData->assigned_by_id;
+                        $item['category_id'] = $dealData->category_id;
+                        $item['source_id'] = $dealData->source_id;
+                        $item['city'] = $dealData->city;
+                        $item['vacancy_title'] = $dealData->vacancy_title;
+                        $item['candidate_name'] = $dealData->candidate_name;
+                        $item['customer_name'] = $dealData->customer_name;
+                    }
+                }
+                
                 // Сохраняем в БД
                 DealStageSnapshot::upsert(
                     $batch,
                     ['deal_id', 'changed_at', 'stage_id'],
-                    ['synced_at', 'stage_name']
+                    ['synced_at', 'stage_name', 'deal_title', 'source_description', 'assigned_by_id', 'category_id', 'source_id', 'city', 'vacancy_title', 'candidate_name', 'customer_name']
                 );
                 
                 return count($batch);
