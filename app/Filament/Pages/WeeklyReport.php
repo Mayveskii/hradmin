@@ -219,7 +219,7 @@ class WeeklyReport extends Page
 
         // Подсчитываем отобранных кандидатов (включая C1:NEW, исключая отказы)
         $selectedQuery = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
-            ->whereNotIn('stage_id', ['C1:LOSE', 'C1:9', 'C1:13', 'C1:14', 'C1:15']);
+            ->whereNotIn('stage_id', ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
 
         if (!empty($this->vacancyFilter)) {
             $selectedQuery->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
