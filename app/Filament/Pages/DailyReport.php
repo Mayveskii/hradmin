@@ -323,6 +323,16 @@ class DailyReport extends Page
             }
 
             $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
+        } else if ($stageId === 'SELECTED') {
+            // Обработка отобранных кандидатов (с C1:NEW И хотя бы одной стадией кроме отказов)
+            $query = DealStageSnapshot::whereDate('changed_at', $date)
+                ->whereIn('deal_id', function($subQuery) use ($date) {
+                    $subQuery->select('deal_id')
+                        ->from('deal_stage_snapshots')
+                        ->whereDate('changed_at', $date)
+                        ->where('stage_id', 'C1:NEW');
+                })
+                ->whereNotIn('stage_id', ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
         } else {
             // Читаем deal_id из snapshots
             $query = DealStageSnapshot::whereDate('changed_at', $date)
