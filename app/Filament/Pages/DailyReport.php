@@ -205,11 +205,11 @@ class DailyReport extends Page
         $refusalStages = ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'];
         $baseSub = DB::table('deal_stage_snapshots')
             ->selectRaw(
-                "deal_id, stage_id, changed_at, \
-                LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, \
-                LEAD(assigned_by_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_assigned_by_id, \
-                LEAD(category_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_category_id, \
-                LEAD(vacancy_title) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_vacancy_title"
+                "deal_id, stage_id, changed_at, " .
+                "LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, " .
+                "LEAD(assigned_by_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_assigned_by_id, " .
+                "LEAD(category_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_category_id, " .
+                "LEAD(vacancy_title) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_vacancy_title"
             )
             ->whereDate('changed_at', $date);
 
@@ -335,11 +335,11 @@ class DailyReport extends Page
             $refusalStages = ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'];
             $baseSub = DB::table('deal_stage_snapshots')
                 ->selectRaw(
-                    "deal_id, stage_id, changed_at, \
-                    LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, \
-                    LEAD(assigned_by_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_assigned_by_id, \
-                    LEAD(category_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_category_id, \
-                    LEAD(vacancy_title) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_vacancy_title"
+                    "deal_id, stage_id, changed_at, " .
+                    "LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, " .
+                    "LEAD(assigned_by_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_assigned_by_id, " .
+                    "LEAD(category_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_category_id, " .
+                    "LEAD(vacancy_title) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_vacancy_title"
                 )
                 ->whereDate('changed_at', $date);
 
