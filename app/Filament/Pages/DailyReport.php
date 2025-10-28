@@ -200,33 +200,40 @@ class DailyReport extends Page
             ];
         }
 
-        // Подсчитываем отобранных кандидатов (с C1:NEW И хотя бы одной стадией кроме отказов)
-        $selectedQuery = DealStageSnapshot::whereDate('changed_at', $date)
-            ->whereIn('deal_id', function($query) use ($date) {
-                $query->select('deal_id')
-                    ->from('deal_stage_snapshots')
-                    ->whereDate('changed_at', $date)
-                    ->where('stage_id', 'C1:NEW');
-            })
-            ->whereNotIn('stage_id', ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
+        // Подсчитываем отобранных кандидатов:
+        // берём строго следующий этап после C1:NEW в выбранную дату и исключаем «отказы»
+        $refusalStages = ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'];
+        $baseSub = DB::table('deal_stage_snapshots')
+            ->selectRaw(
+                "deal_id, stage_id, changed_at, \
+                LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, \
+                LEAD(assigned_by_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_assigned_by_id, \
+                LEAD(category_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_category_id, \
+                LEAD(vacancy_title) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_vacancy_title"
+            )
+            ->whereDate('changed_at', $date);
 
+        $wrapped = DB::query()->fromSub($baseSub, 't')
+            ->where('t.stage_id', 'C1:NEW')
+            ->whereNotNull('t.next_stage_id')
+            ->whereNotIn('t.next_stage_id', $refusalStages);
+
+        // Фильтры применяем к «следующей записи» (после NEW)
         if (!empty($responsibleId)) {
-            $selectedQuery->where('assigned_by_id', $responsibleId);
+            $wrapped->where('t.next_assigned_by_id', $responsibleId);
         }
-
         if (!empty($categoryId)) {
             if ($categoryId === 'new') {
-                $selectedQuery->whereNull('category_id');
+                $wrapped->whereNull('t.next_category_id');
             } else {
-                $selectedQuery->where('category_id', $categoryId);
+                $wrapped->where('t.next_category_id', $categoryId);
             }
         }
-
         if (!empty($this->vacancyFilter)) {
-            $selectedQuery->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            $wrapped->where('t.next_vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
         }
 
-        $selectedCount = $selectedQuery->distinct('deal_id')->count('deal_id');
+        $selectedCount = $wrapped->distinct('t.deal_id')->count('t.deal_id');
 
         if ($selectedCount > 0) {
             array_unshift($rows, [
@@ -324,32 +331,39 @@ class DailyReport extends Page
 
             $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
         } else if ($stageId === 'SELECTED') {
-            // Обработка отобранных кандидатов (с C1:NEW И хотя бы одной стадией кроме отказов)
-            $query = DealStageSnapshot::whereDate('changed_at', $date)
-                ->whereIn('deal_id', function($subQuery) use ($date) {
-                    $subQuery->select('deal_id')
-                        ->from('deal_stage_snapshots')
-                        ->whereDate('changed_at', $date)
-                        ->where('stage_id', 'C1:NEW');
-                })
-                ->whereNotIn('stage_id', ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
+            // Модалка: показываем сделки, где следующий этап после NEW — не отказ
+            $refusalStages = ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'];
+            $baseSub = DB::table('deal_stage_snapshots')
+                ->selectRaw(
+                    "deal_id, stage_id, changed_at, \
+                    LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, \
+                    LEAD(assigned_by_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_assigned_by_id, \
+                    LEAD(category_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_category_id, \
+                    LEAD(vacancy_title) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_vacancy_title"
+                )
+                ->whereDate('changed_at', $date);
 
-            // Применяем те же фильтры, что и для счётчика
+            $wrapped = DB::query()->fromSub($baseSub, 't')
+                ->where('t.stage_id', 'C1:NEW')
+                ->whereNotNull('t.next_stage_id')
+                ->whereNotIn('t.next_stage_id', $refusalStages);
+
+            // Фильтры применяем к «следующей записи» (после NEW)
             if (!empty($this->responsibleId)) {
-                $query->where('assigned_by_id', $this->responsibleId);
+                $wrapped->where('t.next_assigned_by_id', $this->responsibleId);
             }
             if (!empty($this->categoryId)) {
                 if ($this->categoryId === 'new') {
-                    $query->whereNull('category_id');
+                    $wrapped->whereNull('t.next_category_id');
                 } else {
-                    $query->where('category_id', $this->categoryId);
+                    $wrapped->where('t.next_category_id', $this->categoryId);
                 }
             }
             if (!empty($this->vacancyFilter)) {
-                $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+                $wrapped->where('t.next_vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
 
-            $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
+            $dealIds = $wrapped->distinct('t.deal_id')->limit(200)->pluck('t.deal_id')->toArray();
         } else {
             // Читаем deal_id из snapshots
             $query = DealStageSnapshot::whereDate('changed_at', $date)

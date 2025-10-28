@@ -217,21 +217,26 @@ class WeeklyReport extends Page
             ];
         }
 
-        // Подсчитываем отобранных кандидатов (с C1:NEW И хотя бы одной стадией кроме отказов)
-        $selectedQuery = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
-            ->whereIn('deal_id', function($query) use ($start, $end) {
-                $query->select('deal_id')
-                    ->from('deal_stage_snapshots')
-                    ->whereBetween('changed_at', [$start, $end])
-                    ->where('stage_id', 'C1:NEW');
-            })
-            ->whereNotIn('stage_id', ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
+        // Подсчитываем отобранных по правилу: следующий этап после NEW — не отказ
+        $refusalStages = ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'];
+        $baseSub = DB::table('deal_stage_snapshots')
+            ->selectRaw(
+                "deal_id, stage_id, changed_at, \
+                LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, \
+                LEAD(vacancy_title) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_vacancy_title"
+            )
+            ->whereBetween('changed_at', [$start, $end]);
+
+        $wrapped = DB::query()->fromSub($baseSub, 't')
+            ->where('t.stage_id', 'C1:NEW')
+            ->whereNotNull('t.next_stage_id')
+            ->whereNotIn('t.next_stage_id', $refusalStages);
 
         if (!empty($this->vacancyFilter)) {
-            $selectedQuery->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            $wrapped->where('t.next_vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
         }
 
-        $selectedCount = $selectedQuery->distinct('deal_id')->count('deal_id');
+        $selectedCount = $wrapped->distinct('t.deal_id')->count('t.deal_id');
 
         if ($selectedCount > 0) {
             array_unshift($rows, [
@@ -307,22 +312,26 @@ class WeeklyReport extends Page
             
             $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
         } else if ($stageId === 'SELECTED') {
-            // Обработка отобранных кандидатов (с C1:NEW И хотя бы одной стадией кроме отказов)
-            $query = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
-                ->whereIn('deal_id', function($subQuery) use ($start, $end) {
-                    $subQuery->select('deal_id')
-                        ->from('deal_stage_snapshots')
-                        ->whereBetween('changed_at', [$start, $end])
-                        ->where('stage_id', 'C1:NEW');
-                })
-                ->whereNotIn('stage_id', ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
+            // Модалка: следующий этап после NEW — не отказ
+            $refusalStages = ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'];
+            $baseSub = DB::table('deal_stage_snapshots')
+                ->selectRaw(
+                    "deal_id, stage_id, changed_at, \
+                    LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, \
+                    LEAD(vacancy_title) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_vacancy_title"
+                )
+                ->whereBetween('changed_at', [$start, $end]);
 
-            // Применить фильтр по вакансии, как в счётчике
+            $wrapped = DB::query()->fromSub($baseSub, 't')
+                ->where('t.stage_id', 'C1:NEW')
+                ->whereNotNull('t.next_stage_id')
+                ->whereNotIn('t.next_stage_id', $refusalStages);
+
             if (!empty($this->vacancyFilter)) {
-                $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+                $wrapped->where('t.next_vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
 
-            $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
+            $dealIds = $wrapped->distinct('t.deal_id')->limit(200)->pluck('t.deal_id')->toArray();
         } else {
             // Читаем deal_id из snapshots (только «полные» слепки с деталями)
             $query = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
