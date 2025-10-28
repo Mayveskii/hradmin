@@ -315,22 +315,25 @@ class WeeklyReport extends Page
                         ->whereBetween('changed_at', [$start, $end])
                         ->where('stage_id', 'C1:NEW');
                 })
-                ->whereNotIn('stage_id', ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15'])
-                ->whereNotNull('deal_title');
+                ->whereNotIn('stage_id', ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
 
-            $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
+            // Применить фильтр по вакансии, как в счётчике
+            if (!empty($this->vacancyFilter)) {
+                $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            }
+
+            $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
         } else {
             // Читаем deal_id из snapshots (только «полные» слепки с деталями)
             $query = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
-                ->where('stage_id', $stageId)
-                ->whereNotNull('deal_title');
+                ->where('stage_id', $stageId);
             
             // Применить фильтр по вакансии
             if (!empty($this->vacancyFilter)) {
                 $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
             
-            $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
+            $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
         }
 
         if (empty($dealIds)) {

@@ -372,7 +372,7 @@ class DailyReport extends Page
                 $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
 
-            $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
+            $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
         }
 
         if (empty($dealIds)) {
