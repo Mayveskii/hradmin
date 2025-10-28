@@ -209,7 +209,7 @@
                     <div class="flex-1">
                         <h2 class="text-2xl font-bold text-gray-900 dark:text-white" x-text="stageName"></h2>
                         <p class="text-base text-gray-500 dark:text-gray-400">
-                            Сделка <span x-text="currentDealIndex + 1"></span> из <span x-text="filteredDeals.length"></span>
+                            Сделка <span x-text="currentDealIndex + 1"></span> из <span x-text="deals.length"></span>
                         </p>
                     </div>
                     <button @click="showModal = false" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
