@@ -200,9 +200,15 @@ class DailyReport extends Page
             ];
         }
 
-        // Подсчитываем отобранных кандидатов (включая C1:NEW, исключая отказы)
+        // Подсчитываем отобранных кандидатов (с C1:NEW И хотя бы одной стадией кроме отказов)
         $selectedQuery = DealStageSnapshot::whereDate('changed_at', $date)
-            ->whereNotIn('stage_id', ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
+            ->whereIn('deal_id', function($query) use ($date) {
+                $query->select('deal_id')
+                    ->from('deal_stage_snapshots')
+                    ->whereDate('changed_at', $date)
+                    ->where('stage_id', 'C1:NEW');
+            })
+            ->whereNotIn('stage_id', ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
 
         if (!empty($responsibleId)) {
             $selectedQuery->where('assigned_by_id', $responsibleId);

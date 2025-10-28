@@ -61,7 +61,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
                 'week_start' => $start->toDateString(),
                 'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
-                'selected' => !empty(array_diff($stages, ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'])) ? '✓' : '',
+                'selected' => (in_array('C1:NEW', $stages) && !empty(array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']))) ? '✓' : '',
                 'interview_planned' => in_array('C1:3', $stages) ? '✓' : '',
                 'interview_completed' => in_array('C1:EXECUTING', $stages) ? '✓' : '',
                 'passed_to_client' => in_array('C1:2', $stages) ? '✓' : '',
