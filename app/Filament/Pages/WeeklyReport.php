@@ -305,9 +305,9 @@ class WeeklyReport extends Page
                 $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
             
-            $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
+            $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
         } else if ($stageId === 'SELECTED') {
-            // Обработка отобранных кандидатов (СОВПАДАЕТ со счётчиком)
+            // Обработка отобранных кандидатов (с C1:NEW И хотя бы одной стадией кроме отказов)
             $query = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
                 ->whereIn('deal_id', function($subQuery) use ($start, $end) {
                     $subQuery->select('deal_id')
@@ -317,11 +317,6 @@ class WeeklyReport extends Page
                 })
                 ->whereNotIn('stage_id', ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15'])
                 ->whereNotNull('deal_title');
-
-            // Те же фильтры, что у счётчика
-            if (!empty($this->vacancyFilter)) {
-                $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
-            }
 
             $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
         } else {
