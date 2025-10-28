@@ -324,7 +324,7 @@ class DailyReport extends Page
 
             $dealIds = $query->limit(200)->pluck('deal_id')->toArray();
         } else if ($stageId === 'SELECTED') {
-            // Обработка отобранных кандидатов (с C1:NEW И хотя бы одной стадией кроме отказов)
+            // Обработка отобранных кандидатов (СОВПАДАЕТ со счётчиком): C1:NEW и переход на любую не-отказную стадию
             $query = DealStageSnapshot::whereDate('changed_at', $date)
                 ->whereIn('deal_id', function($subQuery) use ($date) {
                     $subQuery->select('deal_id')
@@ -334,11 +334,10 @@ class DailyReport extends Page
                 })
                 ->whereNotIn('stage_id', ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
 
-            // Применить фильтры
+            // Применить те же фильтры, что и у счётчика
             if (!empty($this->responsibleId)) {
                 $query->where('assigned_by_id', $this->responsibleId);
             }
-
             if (!empty($this->categoryId)) {
                 if ($this->categoryId === 'new') {
                     $query->whereNull('category_id');
@@ -346,7 +345,6 @@ class DailyReport extends Page
                     $query->where('category_id', $this->categoryId);
                 }
             }
-
             if (!empty($this->vacancyFilter)) {
                 $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
