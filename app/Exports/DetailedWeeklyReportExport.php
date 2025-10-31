@@ -94,6 +94,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
                 'week_start' => $start->toDateString(),
                 'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
+                'not_reached' => ($stageId === 'C1:UC_C6GKX5') ? '✓' : '', // Не дозвонились
                 'selected' => $isSelected ? '✓' : '',
                 'interview_planned' => ($stageId === 'C1:3') ? '✓' : '',
                 'interview_completed' => ($stageId === 'C1:EXECUTING') ? '✓' : '',
@@ -123,6 +124,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'ФИО кандидата',
             'Неделя',
             'Просмотрено',
+            'Не дозвонились',
             'Отобрано',
             'Интервью запланировано',
             'Интервью завершено',
@@ -156,18 +158,19 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'F' => 25, // ФИО
             'G' => 12, // Неделя
             'H' => 12, // Просмотрено
-            'I' => 12, // Отобрано
-            'J' => 20, // Интервью запланировано
-            'K' => 20, // Интервью завершено
-            'L' => 18, // Передано заказчику
-            'M' => 25, // Собеседование у заказчика
-            'N' => 20, // Предложение о работе
-            'O' => 15, // Трудоустроен
-            'P' => 12, // Отказ сразу
-            'Q' => 18, // Отказ после отклика
-            'R' => 18, // Отказ после интервью
-            'S' => 15, // Отказ заказчика
-            'T' => 15, // Холодный поиск
+            'I' => 16, // Не дозвонились
+            'J' => 12, // Отобрано
+            'K' => 20, // Интервью запланировано
+            'L' => 20, // Интервью завершено
+            'M' => 18, // Передано заказчику
+            'N' => 25, // Собеседование у заказчика
+            'O' => 20, // Предложение о работе
+            'P' => 15, // Трудоустроен
+            'Q' => 12, // Отказ сразу
+            'R' => 18, // Отказ после отклика
+            'S' => 18, // Отказ после интервью
+            'T' => 15, // Отказ заказчика
+            'U' => 15, // Холодный поиск
         ];
     }
 
@@ -178,10 +181,10 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 $sheet = $event->sheet->getDelegate();
                 
                 // Применяем автофильтр ко всем колонкам
-                $sheet->setAutoFilter('A1:T1');
+                $sheet->setAutoFilter('A1:U1');
                 
                 // Автоматическая ширина столбцов
-                foreach (range('A', 'T') as $col) {
+                foreach (range('A', 'U') as $col) {
                     $sheet->getColumnDimension($col)->setAutoSize(true);
                 }
             },
