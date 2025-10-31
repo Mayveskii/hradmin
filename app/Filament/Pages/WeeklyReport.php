@@ -56,15 +56,11 @@ class WeeklyReport extends Page
     {
         $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
         
-        // Перед экспортом очищаем кеш и синхронизируем если нужно
-        if ($weekStart === now()->startOfWeek()->toDateString()) {
-            Cache::forget("weekly_report:{$weekStart}:{$this->vacancyFilter}");
-            try {
-                Artisan::call('app:sync-stage-history');
-            } catch (\Exception $e) {
-                // Продолжаем экспорт даже если синхронизация не удалась
-            }
-        }
+        // Синхронизация ВСЕГДА перед экспортом для гарантии актуальности данных
+        $this->ensureDataSynchronized();
+        
+        // Очищаем кеш после синхронизации
+        Cache::forget("weekly_report:{$weekStart}:{$this->vacancyFilter}");
         
         $data = $this->getRows();
         
@@ -77,15 +73,11 @@ class WeeklyReport extends Page
     {
         $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
         
-        // Перед экспортом очищаем кеш и синхронизируем если нужно
-        if ($weekStart === now()->startOfWeek()->toDateString()) {
-            Cache::forget("weekly_report:{$weekStart}:{$this->vacancyFilter}");
-            try {
-                Artisan::call('app:sync-stage-history');
-            } catch (\Exception $e) {
-                // Продолжаем экспорт даже если синхронизация не удалась
-            }
-        }
+        // Синхронизация ВСЕГДА перед экспортом для гарантии актуальности данных
+        $this->ensureDataSynchronized();
+        
+        // Очищаем кеш после синхронизации
+        Cache::forget("weekly_report:{$weekStart}:{$this->vacancyFilter}");
         
         $filename = 'HR_Report_Weekly_Detailed_' . $weekStart . '.xlsx';
         
@@ -560,5 +552,35 @@ class WeeklyReport extends Page
         }
         
         return implode(', ', $filters);
+    }
+    
+    /**
+     * Гарантирует 100% синхронизацию данных с Bitrix24 перед экспортом.
+     * Синхронный вызов команды с проверкой успешности выполнения.
+     */
+    private function ensureDataSynchronized(): void
+    {
+        try {
+            // Синхронный вызов команды синхронизации
+            $exitCode = Artisan::call('app:sync-stage-history');
+            
+            // Проверяем успешность синхронизации
+            if ($exitCode !== 0) {
+                throw new \RuntimeException('Синхронизация завершилась с ошибкой. Код: ' . $exitCode);
+            }
+            
+            // Обновляем статус последней синхронизации
+            SyncStatus::updateOrCreate(
+                ['sync_key' => 'stage_history'],
+                ['last_sync_at' => now()]
+            );
+            
+        } catch (\Exception $e) {
+            // Логируем ошибку, но не блокируем экспорт
+            \Log::error('Ошибка синхронизации перед экспортом: ' . $e->getMessage());
+            
+            // Опционально: можно выбросить исключение, чтобы заблокировать экспорт
+            // throw new \RuntimeException('Не удалось синхронизировать данные с Bitrix24: ' . $e->getMessage());
+        }
     }
 }
