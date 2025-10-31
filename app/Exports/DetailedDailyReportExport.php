@@ -31,43 +31,49 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     public function collection()
     {
         $collection = collect();
-        $dateEnd = \Carbon\Carbon::parse($this->date)->endOfDay();
         
-        // Получаем последнюю стадию каждой сделки на конец дня
-        $latestDealsSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected')
-            ->where('changed_at', '<=', $dateEnd)
-            ->orderBy('deal_id')
-            ->orderBy('changed_at', 'desc');
+        // ИСПРАВЛЕНО: Получаем только те сделки, у которых БЫЛИ ПЕРЕХОДЫ в выбранную дату
+        // А не все сделки, которые существовали до конца дня
+        $dealsWithActivityQuery = DB::table('deal_stage_snapshots')
+            ->select('deal_id')
+            ->whereDate('changed_at', $this->date);  // ✅ Только сделки с активностью в этот день
             
         // Применяем фильтры
         if (!empty($this->responsibleId)) {
-            $latestDealsSub->where('assigned_by_id', $this->responsibleId);
+            $dealsWithActivityQuery->where('assigned_by_id', $this->responsibleId);
         }
         
         if (!empty($this->categoryId)) {
             if ($this->categoryId === 'new') {
-                $latestDealsSub->whereNull('category_id');
+                $dealsWithActivityQuery->whereNull('category_id');
             } else {
-                $latestDealsSub->where('category_id', $this->categoryId);
+                $dealsWithActivityQuery->where('category_id', $this->categoryId);
             }
         }
         
         if (!empty($this->vacancyFilter)) {
-            $latestDealsSub->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            $dealsWithActivityQuery->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
         }
         
+        $dealIds = $dealsWithActivityQuery->distinct()->pluck('deal_id')->toArray();
+        
+        if (empty($dealIds)) {
+            return $collection;
+        }
+        
+        // Получаем детали этих сделок (последняя запись для каждой сделки)
+        $latestDealsSub = DB::table('deal_stage_snapshots')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, changed_at')
+            ->whereIn('deal_id', $dealIds)
+            ->orderBy('deal_id')
+            ->orderBy('changed_at', 'desc');
+            
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
             
         foreach ($deals as $deal) {
-            // Получаем последнюю стадию на конец дня
-            $latestStage = DealStageSnapshot::where('deal_id', $deal->deal_id)
-                ->where('changed_at', '<=', $dateEnd)
-                ->orderBy('changed_at', 'desc')
-                ->first();
-            
-            $stageId = $latestStage ? $latestStage->stage_id : null;
+            // Используем уже полученную последнюю стадию из основного запроса
+            $stageId = $deal->stage_id;
             
             // Получаем все этапы для этой сделки за день (для галочек)
             $stages = DealStageSnapshot::where('deal_id', $deal->deal_id)

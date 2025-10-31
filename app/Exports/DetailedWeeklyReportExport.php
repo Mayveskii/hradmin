@@ -31,29 +31,36 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
         $start = \Illuminate\Support\Carbon::parse($this->weekStart)->startOfWeek();
         $end = (clone $start)->endOfWeek()->endOfDay();
         
-        // Получаем последнюю стадию каждой сделки на конец недели
-        $latestDealsSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, uf_crm_selected')
-            ->where('changed_at', '<=', $end)
-            ->orderBy('deal_id')
-            ->orderBy('changed_at', 'desc');
+        // ИСПРАВЛЕНО: Получаем только те сделки, у которых БЫЛИ ПЕРЕХОДЫ в выбранную неделю
+        // А не все сделки, которые существовали до конца недели
+        $dealsWithActivityQuery = DB::table('deal_stage_snapshots')
+            ->select('deal_id')
+            ->whereBetween('changed_at', [$start, $end]);  // ✅ Только сделки с активностью в эту неделю
             
         // Применяем фильтр по вакансии
         if (!empty($this->vacancyFilter)) {
-            $latestDealsSub->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            $dealsWithActivityQuery->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
         }
         
+        $dealIds = $dealsWithActivityQuery->distinct()->pluck('deal_id')->toArray();
+        
+        if (empty($dealIds)) {
+            return $collection;
+        }
+        
+        // Получаем детали этих сделок (последняя запись для каждой сделки)
+        $latestDealsSub = DB::table('deal_stage_snapshots')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, uf_crm_selected, changed_at')
+            ->whereIn('deal_id', $dealIds)
+            ->orderBy('deal_id')
+            ->orderBy('changed_at', 'desc');
+            
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
 
         foreach ($deals as $deal) {
-            // Получаем последнюю стадию на конец недели
-            $latestStage = DealStageSnapshot::where('deal_id', $deal->deal_id)
-                ->where('changed_at', '<=', $end)
-                ->orderBy('changed_at', 'desc')
-                ->first();
-            
-            $stageId = $latestStage ? $latestStage->stage_id : null;
+            // Используем уже полученную последнюю стадию из основного запроса
+            $stageId = $deal->stage_id;
             
             // Получаем все этапы для этой сделки за неделю (для галочек "Просмотрено" и "Отобрано")
             $stages = DealStageSnapshot::where('deal_id', $deal->deal_id)
