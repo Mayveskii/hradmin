@@ -224,7 +224,6 @@ class WeeklyReport extends Page
         // ИСПРАВЛЕНО: Получаем сделки, которые ПЕРЕШЛИ в стадии В ТЕЧЕНИЕ НЕДЕЛИ
         // А не все сделки, которые существовали на конец недели
         $query = DB::table('deal_stage_snapshots')
-            ->select('stage_id', 'vacancy_title', 'deal_id')
             ->whereBetween('changed_at', [$start, $end]);  // ✅ Только переходы в эту неделю
             
         // Применяем фильтр по вакансии
@@ -234,8 +233,9 @@ class WeeklyReport extends Page
         
         // Группируем по стадиям и считаем уникальные сделки
         $latestStages = $query
+            ->select('stage_id')
+            ->selectRaw('COUNT(DISTINCT deal_id) as cnt')
             ->groupBy('stage_id')
-            ->selectRaw('stage_id, COUNT(DISTINCT deal_id) as cnt')
             ->get();
 
         if ($latestStages->isEmpty()) {
@@ -404,7 +404,6 @@ class WeeklyReport extends Page
             // ИСПРАВЛЕНО: Читаем сделки, которые ПЕРЕШЛИ в эту стадию В ТЕЧЕНИЕ НЕДЕЛИ
             $end = (clone $start)->endOfWeek()->endOfDay();
             $query = DB::table('deal_stage_snapshots')
-                ->select('deal_id', 'stage_id', 'vacancy_title')
                 ->whereBetween('changed_at', [$start, $end])  // ✅ Только переходы в эту неделю
                 ->where('stage_id', $stageId);
             
@@ -413,7 +412,7 @@ class WeeklyReport extends Page
                 $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
             
-            $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
+            $dealIds = $query->distinct()->limit(200)->pluck('deal_id')->toArray();
         }
 
         if (empty($dealIds)) {

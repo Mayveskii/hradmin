@@ -195,7 +195,6 @@ class DailyReport extends Page
         // ИСПРАВЛЕНО: Получаем сделки, которые ПЕРЕШЛИ в стадии ИМЕННО В ЭТОТ ДЕНЬ
         // А не все сделки, которые существовали на тот момент
         $query = DB::table('deal_stage_snapshots')
-            ->select('stage_id', 'assigned_by_id', 'category_id', 'vacancy_title', 'deal_id')
             ->whereDate('changed_at', $date);  // ✅ Только переходы в этот день
             
         // Применяем фильтры
@@ -217,8 +216,9 @@ class DailyReport extends Page
         
         // Группируем по стадиям и считаем уникальные сделки
         $latestStages = $query
+            ->select('stage_id')
+            ->selectRaw('COUNT(DISTINCT deal_id) as cnt')
             ->groupBy('stage_id')
-            ->selectRaw('stage_id, COUNT(DISTINCT deal_id) as cnt')
             ->get();
 
         $rows = [];
@@ -425,7 +425,6 @@ class DailyReport extends Page
         } else {
             // ИСПРАВЛЕНО: Читаем сделки, которые ПЕРЕШЛИ в эту стадию ИМЕННО В ЭТОТ ДЕНЬ
             $query = DB::table('deal_stage_snapshots')
-                ->select('deal_id', 'stage_id', 'assigned_by_id', 'category_id', 'vacancy_title')
                 ->whereDate('changed_at', $date)  // ✅ Только переходы в этот день
                 ->where('stage_id', $stageId);
 
@@ -446,7 +445,7 @@ class DailyReport extends Page
                 $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
 
-            $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
+            $dealIds = $query->distinct()->limit(200)->pluck('deal_id')->toArray();
         }
 
         if (empty($dealIds)) {
