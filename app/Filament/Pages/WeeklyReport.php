@@ -4,8 +4,10 @@ namespace App\Filament\Pages;
 
 use App\Services\Bitrix24Client;
 use App\Models\DealStageSnapshot;
+use App\Models\SyncStatus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Artisan;
 use Filament\Pages\Page;
 use Filament\Actions\Action;
 use App\Exports\WeeklyReportExport;
@@ -53,6 +55,17 @@ class WeeklyReport extends Page
     public function exportExcel()
     {
         $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
+        
+        // Перед экспортом очищаем кеш и синхронизируем если нужно
+        if ($weekStart === now()->startOfWeek()->toDateString()) {
+            Cache::forget("weekly_report:{$weekStart}:{$this->vacancyFilter}");
+            try {
+                Artisan::call('app:sync-stage-history');
+            } catch (\Exception $e) {
+                // Продолжаем экспорт даже если синхронизация не удалась
+            }
+        }
+        
         $data = $this->getRows();
         
         $filename = 'HR_Report_Weekly_Summary_' . $weekStart . '.xlsx';
@@ -63,6 +76,16 @@ class WeeklyReport extends Page
     public function exportDetailedExcel()
     {
         $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
+        
+        // Перед экспортом очищаем кеш и синхронизируем если нужно
+        if ($weekStart === now()->startOfWeek()->toDateString()) {
+            Cache::forget("weekly_report:{$weekStart}:{$this->vacancyFilter}");
+            try {
+                Artisan::call('app:sync-stage-history');
+            } catch (\Exception $e) {
+                // Продолжаем экспорт даже если синхронизация не удалась
+            }
+        }
         
         $filename = 'HR_Report_Weekly_Detailed_' . $weekStart . '.xlsx';
         
@@ -122,7 +145,34 @@ class WeeklyReport extends Page
         $vacancy = $this->vacancyFilter ?? '';
         $cacheKey = "weekly_report:{$weekStart}:{$vacancy}";
         
-        return Cache::remember($cacheKey, now()->addMinutes(2), function () use ($weekStart) {
+        // Проверяем нужно ли синхронизировать данные
+        $isCurrentWeek = $weekStart === now()->startOfWeek()->toDateString();
+        $syncStatus = SyncStatus::where('sync_key', 'stage_history')->first();
+        $needsSync = false;
+        
+        if ($isCurrentWeek) {
+            // Для текущей недели проверяем последнюю синхронизацию
+            if (!$syncStatus || !$syncStatus->last_sync_at || 
+                $syncStatus->last_sync_at->diffInMinutes(now()) > 2) {
+                $needsSync = true;
+            }
+        }
+        
+        // Если нужна синхронизация, запускаем её асинхронно (не блокируем загрузку страницы)
+        if ($needsSync && $syncStatus) {
+            try {
+                // Запускаем синхронизацию в фоне через очередь
+                Artisan::queue('app:sync-stage-history');
+            } catch (\Exception $e) {
+                // Если синхронизация не удалась, продолжаем с текущими данными
+            }
+        }
+        
+        // Для текущей недели не используем кеш или очень короткий кеш (30 секунд)
+        // Для прошлых недель используем кеш на 2 минуты
+        $cacheDuration = $isCurrentWeek ? now()->addSeconds(30) : now()->addMinutes(2);
+        
+        return Cache::remember($cacheKey, $cacheDuration, function () use ($weekStart) {
             $statusesCache = Cache::get('b24:statuses:v1', []);
             $hrFunnel = config('hr_funnel', []);
             
@@ -177,22 +227,27 @@ class WeeklyReport extends Page
     protected function fetchWeekly(string $weekStart, array $statusesCache, array $hrFunnel): array
     {
         $start = \Illuminate\Support\Carbon::parse($weekStart)->startOfWeek();
-        $end = (clone $start)->endOfWeek();
+        $end = (clone $start)->endOfWeek()->endOfDay();
 
-        // Читаем из deal_stage_snapshots (локальная БД)
-        $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
-            ->whereBetween('changed_at', [$start, $end]);
+        // Получаем последнюю стадию каждой сделки на конец недели (а не только переходы в эту неделю)
+        $latestStagesSub = DB::table('deal_stage_snapshots')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, vacancy_title')
+            ->where('changed_at', '<=', $end)
+            ->orderBy('deal_id')
+            ->orderBy('changed_at', 'desc');
             
         // Применяем фильтр по вакансии
         if (!empty($this->vacancyFilter)) {
-            $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            $latestStagesSub->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
         }
         
-        $query->groupBy('stage_id');
+        // Группируем по стадиям
+        $latestStages = DB::query()->fromSub($latestStagesSub, 'latest')
+            ->select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
+            ->groupBy('stage_id')
+            ->get();
 
-        $results = $query->get();
-
-        if ($results->isEmpty()) {
+        if ($latestStages->isEmpty()) {
             // Если есть активный фильтр по вакансии, показываем специальное сообщение
             if (!empty($this->vacancyFilter)) {
                 return [
@@ -203,7 +258,7 @@ class WeeklyReport extends Page
         }
 
         $rows = [];
-        foreach ($results as $row) {
+        foreach ($latestStages as $row) {
             $stageId = $row->stage_id;
             $label = $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId);
             
@@ -221,7 +276,7 @@ class WeeklyReport extends Page
         $refusalStages = ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'];
         $baseSub = DB::table('deal_stage_snapshots')
             ->selectRaw(
-                "deal_id, stage_id, changed_at, " .
+                "deal_id, stage_id, changed_at, deal_title, uf_crm_selected, " .
                 "LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, " .
                 "LEAD(vacancy_title) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_vacancy_title"
             )
@@ -230,7 +285,18 @@ class WeeklyReport extends Page
         $wrapped = DB::query()->fromSub($baseSub, 't')
             ->where('t.stage_id', 'C1:NEW')
             ->whereNotNull('t.next_stage_id')
-            ->whereNotIn('t.next_stage_id', $refusalStages);
+            ->whereNotIn('t.next_stage_id', $refusalStages)
+            // Исключаем сделки, где в названии есть "Отказ"
+            ->where(function($q) {
+                $q->whereNull('t.deal_title')
+                  ->orWhere('t.deal_title', 'NOT LIKE', '%Отказ%');
+            })
+            // Исключаем сделки, где в поле uf_crm_selected указан отказ
+            ->where(function($q) {
+                $q->whereNull('t.uf_crm_selected')
+                  ->orWhere('t.uf_crm_selected', 'NOT LIKE', '%Отказ%')
+                  ->orWhere('t.uf_crm_selected', '!=', 'Y');
+            });
 
         if (!empty($this->vacancyFilter)) {
             $wrapped->where('t.next_vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
@@ -316,7 +382,7 @@ class WeeklyReport extends Page
             $refusalStages = ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'];
             $baseSub = DB::table('deal_stage_snapshots')
                 ->selectRaw(
-                    "deal_id, stage_id, changed_at, " .
+                    "deal_id, stage_id, changed_at, deal_title, uf_crm_selected, " .
                     "LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, " .
                     "LEAD(vacancy_title) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_vacancy_title"
                 )
@@ -325,7 +391,18 @@ class WeeklyReport extends Page
             $wrapped = DB::query()->fromSub($baseSub, 't')
                 ->where('t.stage_id', 'C1:NEW')
                 ->whereNotNull('t.next_stage_id')
-                ->whereNotIn('t.next_stage_id', $refusalStages);
+                ->whereNotIn('t.next_stage_id', $refusalStages)
+                // Исключаем сделки, где в названии есть "Отказ"
+                ->where(function($q) {
+                    $q->whereNull('t.deal_title')
+                      ->orWhere('t.deal_title', 'NOT LIKE', '%Отказ%');
+                })
+                // Исключаем сделки, где в поле uf_crm_selected указан отказ
+                ->where(function($q) {
+                    $q->whereNull('t.uf_crm_selected')
+                      ->orWhere('t.uf_crm_selected', 'NOT LIKE', '%Отказ%')
+                      ->orWhere('t.uf_crm_selected', '!=', 'Y');
+                });
 
             if (!empty($this->vacancyFilter)) {
                 $wrapped->where('t.next_vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
@@ -333,8 +410,15 @@ class WeeklyReport extends Page
 
             $dealIds = $wrapped->distinct('t.deal_id')->limit(200)->pluck('t.deal_id')->toArray();
         } else {
-            // Читаем deal_id из snapshots (только «полные» слепки с деталями)
-            $query = DealStageSnapshot::whereBetween('changed_at', [$start, $end])
+            // Читаем deal_id из snapshots - берём последнюю стадию на конец недели
+            $end = (clone $start)->endOfWeek()->endOfDay();
+            $latestDealsSub = DB::table('deal_stage_snapshots')
+                ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, vacancy_title')
+                ->where('changed_at', '<=', $end)
+                ->orderBy('deal_id')
+                ->orderBy('changed_at', 'desc');
+                
+            $query = DB::query()->fromSub($latestDealsSub, 'latest')
                 ->where('stage_id', $stageId);
             
             // Применить фильтр по вакансии

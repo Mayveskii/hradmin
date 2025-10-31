@@ -168,8 +168,15 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
     {
         return [
             AfterSheet::class => function(AfterSheet $event) {
+                $sheet = $event->sheet->getDelegate();
+                
                 // Применяем автофильтр ко всем колонкам
-                $event->sheet->getDelegate()->setAutoFilter('A1:T1');
+                $sheet->setAutoFilter('A1:T1');
+                
+                // Автоматическая ширина столбцов
+                foreach (range('A', 'T') as $col) {
+                    $sheet->getColumnDimension($col)->setAutoSize(true);
+                }
             },
         ];
     }

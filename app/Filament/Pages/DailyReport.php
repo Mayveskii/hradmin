@@ -4,8 +4,10 @@ namespace App\Filament\Pages;
 
 use App\Services\Bitrix24Client;
 use App\Models\DealStageSnapshot;
+use App\Models\SyncStatus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Artisan;
 use Filament\Pages\Page;
 use Filament\Actions\Action;
 use App\Exports\DailyReportExport;
@@ -57,6 +59,17 @@ class DailyReport extends Page
     public function exportExcel()
     {
         $date = $this->reportDate ?? now()->toDateString();
+        
+        // Перед экспортом очищаем кеш и синхронизируем если нужно
+        if ($date === now()->toDateString()) {
+            Cache::forget("daily_report:{$date}:{$this->responsibleId}:{$this->categoryId}:{$this->vacancyFilter}");
+            try {
+                Artisan::call('app:sync-stage-history');
+            } catch (\Exception $e) {
+                // Продолжаем экспорт даже если синхронизация не удалась
+            }
+        }
+        
         $data = $this->getRows();
         
         $filename = 'HR_Report_Daily_Summary_' . $date . '.xlsx';
@@ -67,6 +80,16 @@ class DailyReport extends Page
     public function exportDetailedExcel()
     {
         $date = $this->reportDate ?? now()->toDateString();
+        
+        // Перед экспортом очищаем кеш и синхронизируем если нужно
+        if ($date === now()->toDateString()) {
+            Cache::forget("daily_report:{$date}:{$this->responsibleId}:{$this->categoryId}:{$this->vacancyFilter}");
+            try {
+                Artisan::call('app:sync-stage-history');
+            } catch (\Exception $e) {
+                // Продолжаем экспорт даже если синхронизация не удалась
+            }
+        }
         
         $filename = 'HR_Report_Daily_Detailed_' . $date . '.xlsx';
         
@@ -140,7 +163,34 @@ class DailyReport extends Page
         $vacancy = $this->vacancyFilter ?? '';
         $cacheKey = "daily_report:{$date}:{$responsibleId}:{$categoryId}:{$vacancy}";
         
-        return Cache::remember($cacheKey, now()->addMinutes(2), function () use ($date, $responsibleId, $categoryId) {
+        // Проверяем нужно ли синхронизировать данные
+        $isToday = $date === now()->toDateString();
+        $syncStatus = SyncStatus::where('sync_key', 'stage_history')->first();
+        $needsSync = false;
+        
+        if ($isToday) {
+            // Для сегодняшнего дня проверяем последнюю синхронизацию
+            if (!$syncStatus || !$syncStatus->last_sync_at || 
+                $syncStatus->last_sync_at->diffInMinutes(now()) > 2) {
+                $needsSync = true;
+            }
+        }
+        
+        // Если нужна синхронизация, запускаем её асинхронно (не блокируем загрузку страницы)
+        if ($needsSync && $syncStatus) {
+            try {
+                // Запускаем синхронизацию в фоне через очередь
+                Artisan::queue('app:sync-stage-history');
+            } catch (\Exception $e) {
+                // Если синхронизация не удалась, продолжаем с текущими данными
+            }
+        }
+        
+        // Для сегодняшнего дня не используем кеш или очень короткий кеш (30 секунд)
+        // Для прошлых дней используем кеш на 2 минуты
+        $cacheDuration = $isToday ? now()->addSeconds(30) : now()->addMinutes(2);
+        
+        return Cache::remember($cacheKey, $cacheDuration, function () use ($date, $responsibleId, $categoryId) {
             $statusesCache = Cache::get('b24:statuses:v1', []);
             $hrFunnel = config('hr_funnel', []);
             
@@ -150,43 +200,41 @@ class DailyReport extends Page
 
     protected function fetchDaily(string $date, array $statusesCache, array $hrFunnel, string $responsibleId = '', string $categoryId = ''): array
     {
-        // Читаем из deal_stage_snapshots (локальная БД)
-        $query = DealStageSnapshot::select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
-            ->whereDate('changed_at', $date);
+        // Получаем последнюю стадию каждой сделки на конец выбранной даты (а не только переходы в эту дату)
+        $dateEnd = \Carbon\Carbon::parse($date)->endOfDay();
+        
+        // Используем DISTINCT ON для получения последней стадии каждой сделки на конец дня
+        $latestStagesSub = DB::table('deal_stage_snapshots')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, assigned_by_id, category_id, vacancy_title')
+            ->where('changed_at', '<=', $dateEnd)
+            ->orderBy('deal_id')
+            ->orderBy('changed_at', 'desc');
             
         // Применяем фильтры
         if (!empty($responsibleId)) {
-            $query->where('assigned_by_id', $responsibleId);
+            $latestStagesSub->where('assigned_by_id', $responsibleId);
         }
         
         if (!empty($categoryId)) {
             if ($categoryId === 'new') {
-                $query->whereNull('category_id');
+                $latestStagesSub->whereNull('category_id');
             } else {
-                $query->where('category_id', $categoryId);
+                $latestStagesSub->where('category_id', $categoryId);
             }
         }
         
         if (!empty($this->vacancyFilter)) {
-            $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            $latestStagesSub->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
         }
         
-        $query->groupBy('stage_id');
-
-        $results = $query->get();
-
-        if ($results->isEmpty()) {
-            // Если есть активный фильтр по вакансии, показываем специальное сообщение
-            if (!empty($this->vacancyFilter)) {
-                return [
-                    'empty_message' => "По вакансии '{$this->vacancyFilter}' в выбранную дату данных не найдено"
-                ];
-            }
-            return [];
-        }
+        // Группируем по стадиям
+        $latestStages = DB::query()->fromSub($latestStagesSub, 'latest')
+            ->select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
+            ->groupBy('stage_id')
+            ->get();
 
         $rows = [];
-        foreach ($results as $row) {
+        foreach ($latestStages as $row) {
             $stageId = $row->stage_id;
             $label = $hrFunnel[$stageId] ?? ($statusesCache[$stageId] ?? $stageId);
             
@@ -205,7 +253,7 @@ class DailyReport extends Page
         $refusalStages = ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'];
         $baseSub = DB::table('deal_stage_snapshots')
             ->selectRaw(
-                "deal_id, stage_id, changed_at, " .
+                "deal_id, stage_id, changed_at, deal_title, uf_crm_selected, " .
                 "LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, " .
                 "LEAD(assigned_by_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_assigned_by_id, " .
                 "LEAD(category_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_category_id, " .
@@ -216,7 +264,18 @@ class DailyReport extends Page
         $wrapped = DB::query()->fromSub($baseSub, 't')
             ->where('t.stage_id', 'C1:NEW')
             ->whereNotNull('t.next_stage_id')
-            ->whereNotIn('t.next_stage_id', $refusalStages);
+            ->whereNotIn('t.next_stage_id', $refusalStages)
+            // Исключаем сделки, где в названии есть "Отказ"
+            ->where(function($q) {
+                $q->whereNull('t.deal_title')
+                  ->orWhere('t.deal_title', 'NOT LIKE', '%Отказ%');
+            })
+            // Исключаем сделки, где в поле uf_crm_selected указан отказ
+            ->where(function($q) {
+                $q->whereNull('t.uf_crm_selected')
+                  ->orWhere('t.uf_crm_selected', 'NOT LIKE', '%Отказ%')
+                  ->orWhere('t.uf_crm_selected', '!=', 'Y');
+            });
 
         // Фильтры применяем к «следующей записи» (после NEW)
         if (!empty($responsibleId)) {
@@ -335,7 +394,7 @@ class DailyReport extends Page
             $refusalStages = ['C1:LOSE', 'C1:9', 'C1:13', 'C1:15'];
             $baseSub = DB::table('deal_stage_snapshots')
                 ->selectRaw(
-                    "deal_id, stage_id, changed_at, " .
+                    "deal_id, stage_id, changed_at, deal_title, uf_crm_selected, " .
                     "LEAD(stage_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_stage_id, " .
                     "LEAD(assigned_by_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_assigned_by_id, " .
                     "LEAD(category_id) OVER (PARTITION BY deal_id ORDER BY changed_at) AS next_category_id, " .
@@ -346,7 +405,18 @@ class DailyReport extends Page
             $wrapped = DB::query()->fromSub($baseSub, 't')
                 ->where('t.stage_id', 'C1:NEW')
                 ->whereNotNull('t.next_stage_id')
-                ->whereNotIn('t.next_stage_id', $refusalStages);
+                ->whereNotIn('t.next_stage_id', $refusalStages)
+                // Исключаем сделки, где в названии есть "Отказ"
+                ->where(function($q) {
+                    $q->whereNull('t.deal_title')
+                      ->orWhere('t.deal_title', 'NOT LIKE', '%Отказ%');
+                })
+                // Исключаем сделки, где в поле uf_crm_selected указан отказ
+                ->where(function($q) {
+                    $q->whereNull('t.uf_crm_selected')
+                      ->orWhere('t.uf_crm_selected', 'NOT LIKE', '%Отказ%')
+                      ->orWhere('t.uf_crm_selected', '!=', 'Y');
+                });
 
             // Фильтры применяем к «следующей записи» (после NEW)
             if (!empty($this->responsibleId)) {
@@ -365,8 +435,15 @@ class DailyReport extends Page
 
             $dealIds = $wrapped->distinct('t.deal_id')->limit(200)->pluck('t.deal_id')->toArray();
         } else {
-            // Читаем deal_id из snapshots
-            $query = DealStageSnapshot::whereDate('changed_at', $date)
+            // Читаем deal_id из snapshots - берём последнюю стадию на конец дня
+            $dateEnd = \Carbon\Carbon::parse($date)->endOfDay();
+            $latestDealsSub = DB::table('deal_stage_snapshots')
+                ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, assigned_by_id, category_id, vacancy_title')
+                ->where('changed_at', '<=', $dateEnd)
+                ->orderBy('deal_id')
+                ->orderBy('changed_at', 'desc');
+                
+            $query = DB::query()->fromSub($latestDealsSub, 'latest')
                 ->where('stage_id', $stageId);
 
             // Применить фильтры
