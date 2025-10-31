@@ -105,7 +105,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'rejected_immediate' => ($stageId === 'C1:UC_549LAB') ? '✓' : '',
                 'rejected_after_response' => ($stageId === 'C1:LOSE') ? '✓' : '',
                 'rejected_after_interview' => ($stageId === 'C1:14') ? '✓' : '',
-                'rejected_by_client' => ($stageId === 'C1:9') ? '✓' : '',
+                'rejected_by_candidate' => ($stageId === 'C1:9') ? '✓' : '',
                 'cold_search' => $isColdSearch ? '✓' : '',
             ]);
         }
@@ -135,7 +135,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'Отказ сразу',
             'Отказ после отклика',
             'Отказ после интервью',
-            'Отказ заказчика',
+            'Отказ кандидата',
             'Холодный поиск',
         ];
     }
