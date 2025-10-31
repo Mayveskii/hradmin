@@ -192,37 +192,33 @@ class DailyReport extends Page
 
     protected function fetchDaily(string $date, array $statusesCache, array $hrFunnel, string $responsibleId = '', string $categoryId = ''): array
     {
-        // Получаем последнюю стадию каждой сделки на конец выбранной даты (а не только переходы в эту дату)
-        $dateEnd = \Carbon\Carbon::parse($date)->endOfDay();
-        
-        // Используем DISTINCT ON для получения последней стадии каждой сделки на конец дня
-        $latestStagesSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, assigned_by_id, category_id, vacancy_title')
-            ->where('changed_at', '<=', $dateEnd)
-            ->orderBy('deal_id')
-            ->orderBy('changed_at', 'desc');
+        // ИСПРАВЛЕНО: Получаем сделки, которые ПЕРЕШЛИ в стадии ИМЕННО В ЭТОТ ДЕНЬ
+        // А не все сделки, которые существовали на тот момент
+        $query = DB::table('deal_stage_snapshots')
+            ->select('stage_id', 'assigned_by_id', 'category_id', 'vacancy_title', 'deal_id')
+            ->whereDate('changed_at', $date);  // ✅ Только переходы в этот день
             
         // Применяем фильтры
         if (!empty($responsibleId)) {
-            $latestStagesSub->where('assigned_by_id', $responsibleId);
+            $query->where('assigned_by_id', $responsibleId);
         }
         
         if (!empty($categoryId)) {
             if ($categoryId === 'new') {
-                $latestStagesSub->whereNull('category_id');
+                $query->whereNull('category_id');
             } else {
-                $latestStagesSub->where('category_id', $categoryId);
+                $query->where('category_id', $categoryId);
             }
         }
         
         if (!empty($this->vacancyFilter)) {
-            $latestStagesSub->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
         }
         
-        // Группируем по стадиям
-        $latestStages = DB::query()->fromSub($latestStagesSub, 'latest')
-            ->select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
+        // Группируем по стадиям и считаем уникальные сделки
+        $latestStages = $query
             ->groupBy('stage_id')
+            ->selectRaw('stage_id, COUNT(DISTINCT deal_id) as cnt')
             ->get();
 
         $rows = [];
@@ -427,15 +423,10 @@ class DailyReport extends Page
 
             $dealIds = $wrapped->distinct('t.deal_id')->limit(200)->pluck('t.deal_id')->toArray();
         } else {
-            // Читаем deal_id из snapshots - берём последнюю стадию на конец дня
-            $dateEnd = \Carbon\Carbon::parse($date)->endOfDay();
-            $latestDealsSub = DB::table('deal_stage_snapshots')
-                ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, assigned_by_id, category_id, vacancy_title')
-                ->where('changed_at', '<=', $dateEnd)
-                ->orderBy('deal_id')
-                ->orderBy('changed_at', 'desc');
-                
-            $query = DB::query()->fromSub($latestDealsSub, 'latest')
+            // ИСПРАВЛЕНО: Читаем сделки, которые ПЕРЕШЛИ в эту стадию ИМЕННО В ЭТОТ ДЕНЬ
+            $query = DB::table('deal_stage_snapshots')
+                ->select('deal_id', 'stage_id', 'assigned_by_id', 'category_id', 'vacancy_title')
+                ->whereDate('changed_at', $date)  // ✅ Только переходы в этот день
                 ->where('stage_id', $stageId);
 
             // Применить фильтры

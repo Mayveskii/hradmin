@@ -221,22 +221,21 @@ class WeeklyReport extends Page
         $start = \Illuminate\Support\Carbon::parse($weekStart)->startOfWeek();
         $end = (clone $start)->endOfWeek()->endOfDay();
 
-        // Получаем последнюю стадию каждой сделки на конец недели (а не только переходы в эту неделю)
-        $latestStagesSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, vacancy_title')
-            ->where('changed_at', '<=', $end)
-            ->orderBy('deal_id')
-            ->orderBy('changed_at', 'desc');
+        // ИСПРАВЛЕНО: Получаем сделки, которые ПЕРЕШЛИ в стадии В ТЕЧЕНИЕ НЕДЕЛИ
+        // А не все сделки, которые существовали на конец недели
+        $query = DB::table('deal_stage_snapshots')
+            ->select('stage_id', 'vacancy_title', 'deal_id')
+            ->whereBetween('changed_at', [$start, $end]);  // ✅ Только переходы в эту неделю
             
         // Применяем фильтр по вакансии
         if (!empty($this->vacancyFilter)) {
-            $latestStagesSub->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+            $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
         }
         
-        // Группируем по стадиям
-        $latestStages = DB::query()->fromSub($latestStagesSub, 'latest')
-            ->select('stage_id', DB::raw('COUNT(DISTINCT deal_id) as cnt'))
+        // Группируем по стадиям и считаем уникальные сделки
+        $latestStages = $query
             ->groupBy('stage_id')
+            ->selectRaw('stage_id, COUNT(DISTINCT deal_id) as cnt')
             ->get();
 
         if ($latestStages->isEmpty()) {
@@ -402,15 +401,11 @@ class WeeklyReport extends Page
 
             $dealIds = $wrapped->distinct('t.deal_id')->limit(200)->pluck('t.deal_id')->toArray();
         } else {
-            // Читаем deal_id из snapshots - берём последнюю стадию на конец недели
+            // ИСПРАВЛЕНО: Читаем сделки, которые ПЕРЕШЛИ в эту стадию В ТЕЧЕНИЕ НЕДЕЛИ
             $end = (clone $start)->endOfWeek()->endOfDay();
-            $latestDealsSub = DB::table('deal_stage_snapshots')
-                ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, vacancy_title')
-                ->where('changed_at', '<=', $end)
-                ->orderBy('deal_id')
-                ->orderBy('changed_at', 'desc');
-                
-            $query = DB::query()->fromSub($latestDealsSub, 'latest')
+            $query = DB::table('deal_stage_snapshots')
+                ->select('deal_id', 'stage_id', 'vacancy_title')
+                ->whereBetween('changed_at', [$start, $end])  // ✅ Только переходы в эту неделю
                 ->where('stage_id', $stageId);
             
             // Применить фильтр по вакансии
