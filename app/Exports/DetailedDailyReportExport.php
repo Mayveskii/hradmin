@@ -187,9 +187,101 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         return [
             AfterSheet::class => function(AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
+                $highestRow = $sheet->getHighestRow();
                 
-                // Применяем автофильтр ко всем колонкам
+                // Форматирование заголовков (строка 1)
+                $sheet->getStyle('A1:S1')->applyFromArray([
+                    'font' => ['bold' => true, 'size' => 11],
+                    'fill' => [
+                        'fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
+                        'startColor' => ['argb' => 'FFE9ECEF']
+                    ],
+                    'alignment' => [
+                        'horizontal' => \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER,
+                        'vertical' => \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER
+                    ],
+                    'borders' => [
+                        'allBorders' => [
+                            'borderStyle' => \PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN,
+                            'color' => ['argb' => 'FFD3D3D3']
+                        ]
+                    ]
+                ]);
+                
+                // Замораживаем первую строку
+                $sheet->freezePane('A2');
+                
+                // Применяем автофильтр
                 $sheet->setAutoFilter('A1:S1');
+                
+                // Границы для всех ячеек
+                $sheet->getStyle("A1:S{$highestRow}")->applyFromArray([
+                    'borders' => [
+                        'allBorders' => [
+                            'borderStyle' => \PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN,
+                            'color' => ['argb' => 'FFD3D3D3']
+                        ]
+                    ],
+                    'alignment' => [
+                        'vertical' => \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER
+                    ]
+                ]);
+                
+                // Перенос слов для длинных полей (Название вакансии и ФИО)
+                $sheet->getStyle("A2:A{$highestRow}")->getAlignment()->setWrapText(true);
+                $sheet->getStyle("E2:E{$highestRow}")->getAlignment()->setWrapText(true);
+                
+                // Центрирование галочек (столбцы F-S)
+                $sheet->getStyle("F2:S{$highestRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+                
+                // Цветовое кодирование строк (начиная со строки 2)
+                for ($row = 2; $row <= $highestRow; $row++) {
+                    $hired = $sheet->getCell("N{$row}")->getValue(); // Трудоустройство
+                    $rejectedAfterResponse = $sheet->getCell("O{$row}")->getValue(); // Отказ после отклика
+                    $rejectedAfterInterview = $sheet->getCell("P{$row}")->getValue(); // Отказ после интервью
+                    $rejectedNoContact = $sheet->getCell("Q{$row}")->getValue(); // Отказ/Не выходит на связь
+                    $rejectedByCandidate = $sheet->getCell("R{$row}")->getValue(); // Отказ кандидата
+                    $passedToClient = $sheet->getCell("J{$row}")->getValue(); // Передано на рассмотрение
+                    $interviewScheduled = $sheet->getCell("K{$row}")->getValue(); // Собеседование запланировано
+                    $clientInterview = $sheet->getCell("L{$row}")->getValue(); // Собеседование с заказчиком
+                    $offerMade = $sheet->getCell("M{$row}")->getValue(); // Предложение о работе
+                    
+                    $fillColor = null;
+                    $isBold = false;
+                    
+                    // Определяем цвет строки
+                    if ($hired === '✓') {
+                        // Трудоустроен → зелёный
+                        $fillColor = 'FFD4EDDA';
+                    } elseif ($rejectedAfterResponse === '✓' || $rejectedAfterInterview === '✓' || 
+                              $rejectedNoContact === '✓' || $rejectedByCandidate === '✓') {
+                        // Любой отказ → красный
+                        $fillColor = 'FFF8D7DA';
+                    } elseif ($passedToClient === '✓' && empty($interviewScheduled) && 
+                              empty($clientInterview) && empty($offerMade) && empty($hired)) {
+                        // Передано на рассмотрение, но дальше пусто → оранжевый + жирный
+                        $fillColor = 'FFFFE5B4';
+                        $isBold = true;
+                    } else {
+                        // Остальное → жёлтый
+                        $fillColor = 'FFFEF3CD';
+                    }
+                    
+                    // Применяем цвет фона
+                    if ($fillColor) {
+                        $sheet->getStyle("A{$row}:S{$row}")->applyFromArray([
+                            'fill' => [
+                                'fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
+                                'startColor' => ['argb' => $fillColor]
+                            ]
+                        ]);
+                    }
+                    
+                    // Применяем жирный шрифт для застрявших
+                    if ($isBold) {
+                        $sheet->getStyle("A{$row}:S{$row}")->getFont()->setBold(true);
+                    }
+                }
                 
                 // Автоматическая ширина столбцов
                 foreach (range('A', 'S') as $col) {
