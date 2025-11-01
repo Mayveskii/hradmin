@@ -64,7 +64,7 @@ class DailyReport extends Page
         $this->ensureDataSynchronized();
         
         // Очищаем кеш после синхронизации
-        Cache::forget("daily_report:{$date}:{$this->responsibleId}:{$this->categoryId}:{$this->vacancyFilter}");
+            Cache::forget("daily_report:{$date}:{$this->responsibleId}:{$this->categoryId}:{$this->vacancyFilter}");
         
         $data = $this->getRows();
         
@@ -81,7 +81,7 @@ class DailyReport extends Page
         $this->ensureDataSynchronized();
         
         // Очищаем кеш после синхронизации
-        Cache::forget("daily_report:{$date}:{$this->responsibleId}:{$this->categoryId}:{$this->vacancyFilter}");
+            Cache::forget("daily_report:{$date}:{$this->responsibleId}:{$this->categoryId}:{$this->vacancyFilter}");
         
         $filename = 'HR_Report_Daily_Detailed_' . $date . '.xlsx';
         
@@ -585,7 +585,7 @@ class DailyReport extends Page
         
         return implode(', ', $filters);
     }
-    
+
     /**
      * Гарантирует 100% синхронизацию данных с Bitrix24 перед экспортом.
      * Синхронный вызов команды с проверкой успешности выполнения.

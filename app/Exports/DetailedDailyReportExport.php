@@ -67,7 +67,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             ->whereIn('deal_id', $dealIds)
             ->orderBy('deal_id')
             ->orderBy('changed_at', 'desc');
-            
+        
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
             
@@ -100,22 +100,18 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             
             $collection->push([
                 'vacancy_title' => $deal->vacancy_title ?? '',
-                'phone' => $deal->deal_phone ?? '',
-                'responsible' => $deal->assigned_by_name ?? '',
                 'city' => $deal->city ?? '',
                 'customer_name' => $deal->customer_name ?? '',
-                'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
+                'responsible' => $deal->assigned_by_name ?? '',
                 'date' => $this->date,
+                'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
                 'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
-                'not_reached' => ($stageId === 'C1:UC_C6GKX5') ? '✓' : '', // Не дозвонились
                 'selected' => $isSelected ? '✓' : '',
-                'interview_planned' => ($stageId === 'C1:3') ? '✓' : '',
                 'interview_completed' => ($stageId === 'C1:EXECUTING') ? '✓' : '',
                 'passed_to_client' => ($stageId === 'C1:1') ? '✓' : '', // Передано на рассмотрение
                 'client_interview' => ($stageId === 'C1:5') ? '✓' : '',
                 'offer_made' => ($stageId === 'C1:6') ? '✓' : '',
                 'hired' => ($stageId === 'C1:WON') ? '✓' : '',
-                'rejected_immediate' => ($stageId === 'C1:UC_549LAB') ? '✓' : '',
                 'rejected_after_response' => ($stageId === 'C1:LOSE') ? '✓' : '',
                 'rejected_after_interview' => ($stageId === 'C1:14') ? '✓' : '',
                 'rejected_by_candidate' => ($stageId === 'C1:9') ? '✓' : '',
@@ -129,23 +125,19 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     public function headings(): array
     {
         return [
-            'Вакансия',
-            'Телефон',
-            'Ответственный',
+            'Название вакансии',
             'Город',
             'Заказчик',
-            'ФИО кандидата',
+            'Ответственный',
             'Дата',
+            'ФИО',
             'Просмотрено',
-            'Не дозвонились',
             'Отобрано',
-            'Интервью запланировано',
-            'Интервью завершено',
-            'Передано заказчику',
-            'Собеседование у заказчика',
+            'Интервью проведено',
+            'Передано на рассмотрение',
+            'Собеседование с заказчиком',
             'Предложение о работе',
-            'Трудоустроен',
-            'Отказ сразу',
+            'Трудоустройство',
             'Отказ после отклика',
             'Отказ после интервью',
             'Отказ кандидата',
@@ -163,27 +155,23 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     public function columnWidths(): array
     {
         return [
-            'A' => 30, // Вакансия
-            'B' => 15, // Телефон
-            'C' => 20, // Ответственный
-            'D' => 15, // Город
-            'E' => 20, // Заказчик
+            'A' => 30, // Название вакансии
+            'B' => 15, // Город
+            'C' => 20, // Заказчик
+            'D' => 20, // Ответственный
+            'E' => 12, // Дата
             'F' => 25, // ФИО
-            'G' => 12, // Дата
-            'H' => 12, // Просмотрено
-            'I' => 16, // Не дозвонились
-            'J' => 12, // Отобрано
-            'K' => 20, // Интервью запланировано
-            'L' => 20, // Интервью завершено
-            'M' => 18, // Передано заказчику
-            'N' => 25, // Собеседование у заказчика
-            'O' => 20, // Предложение о работе
-            'P' => 15, // Трудоустроен
-            'Q' => 12, // Отказ сразу
-            'R' => 18, // Отказ после отклика
-            'S' => 18, // Отказ после интервью
-            'T' => 15, // Отказ заказчика
-            'U' => 15, // Холодный поиск
+            'G' => 12, // Просмотрено
+            'H' => 12, // Отобрано
+            'I' => 20, // Интервью проведено
+            'J' => 22, // Передано на рассмотрение
+            'K' => 25, // Собеседование с заказчиком
+            'L' => 20, // Предложение о работе
+            'M' => 15, // Трудоустройство
+            'N' => 18, // Отказ после отклика
+            'O' => 18, // Отказ после интервью
+            'P' => 15, // Отказ кандидата
+            'Q' => 15, // Холодный поиск
         ];
     }
 
@@ -194,10 +182,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 $sheet = $event->sheet->getDelegate();
                 
                 // Применяем автофильтр ко всем колонкам
-                $sheet->setAutoFilter('A1:U1');
+                $sheet->setAutoFilter('A1:Q1');
                 
                 // Автоматическая ширина столбцов
-                foreach (range('A', 'U') as $col) {
+                foreach (range('A', 'Q') as $col) {
                     $sheet->getColumnDimension($col)->setAutoSize(true);
                 }
             },
