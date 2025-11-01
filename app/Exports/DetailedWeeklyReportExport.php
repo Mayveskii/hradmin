@@ -48,10 +48,11 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             return $collection;
         }
         
-        // Получаем детали этих сделок (последняя запись для каждой сделки)
+        // Получаем детали этих сделок (последняя запись ЗА ЭТУ НЕДЕЛЮ)
         $latestDealsSub = DB::table('deal_stage_snapshots')
             ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, uf_crm_selected, changed_at')
             ->whereIn('deal_id', $dealIds)
+            ->whereBetween('changed_at', [$start, $end])
             ->orderBy('deal_id')
             ->orderBy('changed_at', 'desc');
             
@@ -104,6 +105,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'rejected_immediate' => ($stageId === 'C1:UC_549LAB') ? '✓' : '',
                 'rejected_after_response' => ($stageId === 'C1:LOSE') ? '✓' : '',
                 'rejected_after_interview' => ($stageId === 'C1:14') ? '✓' : '',
+                'rejected_no_contact' => ($stageId === 'C1:13') ? '✓' : '',
                 'rejected_by_candidate' => ($stageId === 'C1:9') ? '✓' : '',
                 'cold_search' => $isColdSearch ? '✓' : '',
             ]);
@@ -133,6 +135,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'Отказ сразу',
             'Отказ после отклика',
             'Отказ после интервью',
+            'Отказ/Не выходит на связь',
             'Отказ кандидата',
             'Холодный поиск',
         ];
@@ -166,8 +169,9 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'P' => 12, // Отказ сразу
             'Q' => 18, // Отказ после отклика
             'R' => 18, // Отказ после интервью
-            'S' => 15, // Отказ заказчика
-            'T' => 15, // Холодный поиск
+            'S' => 22, // Отказ/Не выходит на связь
+            'T' => 15, // Отказ кандидата
+            'U' => 15, // Холодный поиск
         ];
     }
 
@@ -178,10 +182,10 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 $sheet = $event->sheet->getDelegate();
                 
                 // Применяем автофильтр ко всем колонкам
-                $sheet->setAutoFilter('A1:T1');
+                $sheet->setAutoFilter('A1:U1');
                 
                 // Автоматическая ширина столбцов
-                foreach (range('A', 'T') as $col) {
+                foreach (range('A', 'U') as $col) {
                     $sheet->getColumnDimension($col)->setAutoSize(true);
                 }
             },
