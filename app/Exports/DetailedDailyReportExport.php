@@ -107,6 +107,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
                 'selected' => $isSelected ? '✓' : '',
                 'interview_completed' => ($stageId === 'C1:EXECUTING') ? '✓' : '',
+                'interview_scheduled' => ($stageId === 'C1:3') ? '✓' : '',
                 'passed_to_client' => ($stageId === 'C1:1') ? '✓' : '', // Передано на рассмотрение
                 'client_interview' => ($stageId === 'C1:5') ? '✓' : '',
                 'offer_made' => ($stageId === 'C1:6') ? '✓' : '',
@@ -132,6 +133,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Просмотрено',
             'Отобрано',
             'Интервью проведено',
+            'Собеседование запланировано',
             'Передано на рассмотрение',
             'Собеседование с заказчиком',
             'Предложение о работе',
@@ -161,14 +163,15 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'F' => 12, // Просмотрено
             'G' => 12, // Отобрано
             'H' => 20, // Интервью проведено
-            'I' => 22, // Передано на рассмотрение
-            'J' => 25, // Собеседование с заказчиком
-            'K' => 20, // Предложение о работе
-            'L' => 15, // Трудоустройство
-            'M' => 18, // Отказ после отклика
-            'N' => 18, // Отказ после интервью
-            'O' => 15, // Отказ кандидата
-            'P' => 15, // Холодный поиск
+            'I' => 22, // Собеседование запланировано
+            'J' => 22, // Передано на рассмотрение
+            'K' => 25, // Собеседование с заказчиком
+            'L' => 20, // Предложение о работе
+            'M' => 15, // Трудоустройство
+            'N' => 18, // Отказ после отклика
+            'O' => 18, // Отказ после интервью
+            'P' => 15, // Отказ кандидата
+            'Q' => 15, // Холодный поиск
         ];
     }
 
@@ -179,10 +182,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 $sheet = $event->sheet->getDelegate();
                 
                 // Применяем автофильтр ко всем колонкам
-                $sheet->setAutoFilter('A1:P1');
+                $sheet->setAutoFilter('A1:Q1');
                 
                 // Автоматическая ширина столбцов
-                foreach (range('A', 'P') as $col) {
+                foreach (range('A', 'Q') as $col) {
                     $sheet->getColumnDimension($col)->setAutoSize(true);
                 }
             },
