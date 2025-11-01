@@ -106,6 +106,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'responsible' => $deal->assigned_by_name ?? '',
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
                 'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
+                'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
                 'selected' => $isSelected ? '✓' : '',
                 'interview_completed' => $deal->interview_completed ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
@@ -133,6 +134,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Ответственный',
             'ФИО',
             'Просмотрено',
+            'Не дозвонились',
             'Отобрано',
             'Интервью проведено',
             'Передано на рассмотрение',
@@ -164,18 +166,19 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'D' => 20, // Ответственный
             'E' => 25, // ФИО
             'F' => 12, // Просмотрено
-            'G' => 12, // Отобрано
-            'H' => 20, // Интервью проведено
-            'I' => 22, // Передано на рассмотрение
-            'J' => 22, // Собеседование запланировано
-            'K' => 25, // Собеседование с заказчиком
-            'L' => 20, // Предложение о работе
-            'M' => 15, // Трудоустройство
-            'N' => 18, // Отказ после отклика
-            'O' => 18, // Отказ после интервью
-            'P' => 22, // Отказ/Не выходит на связь
-            'Q' => 15, // Отказ кандидата
-            'R' => 15, // Холодный поиск
+            'G' => 15, // Не дозвонились
+            'H' => 12, // Отобрано
+            'I' => 20, // Интервью проведено
+            'J' => 22, // Передано на рассмотрение
+            'K' => 22, // Собеседование запланировано
+            'L' => 25, // Собеседование с заказчиком
+            'M' => 20, // Предложение о работе
+            'N' => 15, // Трудоустройство
+            'O' => 18, // Отказ после отклика
+            'P' => 18, // Отказ после интервью
+            'Q' => 22, // Отказ/Не выходит на связь
+            'R' => 15, // Отказ кандидата
+            'S' => 15, // Холодный поиск
         ];
     }
 
@@ -186,10 +189,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 $sheet = $event->sheet->getDelegate();
                 
                 // Применяем автофильтр ко всем колонкам
-                $sheet->setAutoFilter('A1:R1');
+                $sheet->setAutoFilter('A1:S1');
                 
                 // Автоматическая ширина столбцов
-                foreach (range('A', 'R') as $col) {
+                foreach (range('A', 'S') as $col) {
                     $sheet->getColumnDimension($col)->setAutoSize(true);
                 }
             },
