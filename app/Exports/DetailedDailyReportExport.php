@@ -103,7 +103,6 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'city' => $deal->city ?? '',
                 'customer_name' => $deal->customer_name ?? '',
                 'responsible' => $deal->assigned_by_name ?? '',
-                'date' => $this->date,
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
                 'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
                 'selected' => $isSelected ? '✓' : '',
@@ -129,7 +128,6 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Город',
             'Заказчик',
             'Ответственный',
-            'Дата',
             'ФИО',
             'Просмотрено',
             'Отобрано',
@@ -159,19 +157,18 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'B' => 15, // Город
             'C' => 20, // Заказчик
             'D' => 20, // Ответственный
-            'E' => 12, // Дата
-            'F' => 25, // ФИО
-            'G' => 12, // Просмотрено
-            'H' => 12, // Отобрано
-            'I' => 20, // Интервью проведено
-            'J' => 22, // Передано на рассмотрение
-            'K' => 25, // Собеседование с заказчиком
-            'L' => 20, // Предложение о работе
-            'M' => 15, // Трудоустройство
-            'N' => 18, // Отказ после отклика
-            'O' => 18, // Отказ после интервью
-            'P' => 15, // Отказ кандидата
-            'Q' => 15, // Холодный поиск
+            'E' => 25, // ФИО
+            'F' => 12, // Просмотрено
+            'G' => 12, // Отобрано
+            'H' => 20, // Интервью проведено
+            'I' => 22, // Передано на рассмотрение
+            'J' => 25, // Собеседование с заказчиком
+            'K' => 20, // Предложение о работе
+            'L' => 15, // Трудоустройство
+            'M' => 18, // Отказ после отклика
+            'N' => 18, // Отказ после интервью
+            'O' => 15, // Отказ кандидата
+            'P' => 15, // Холодный поиск
         ];
     }
 
@@ -182,10 +179,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 $sheet = $event->sheet->getDelegate();
                 
                 // Применяем автофильтр ко всем колонкам
-                $sheet->setAutoFilter('A1:Q1');
+                $sheet->setAutoFilter('A1:P1');
                 
                 // Автоматическая ширина столбцов
-                foreach (range('A', 'Q') as $col) {
+                foreach (range('A', 'P') as $col) {
                     $sheet->getColumnDimension($col)->setAutoSize(true);
                 }
             },

@@ -39,7 +39,6 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
         foreach ($dataRows as $row) {
             $percentage = $totalCount > 0 ? round(($row['cnt'] / $totalCount) * 100, 1) : 0;
             $collection->push([
-                'date' => $row['week_start'],
                 'stage' => $row['stage_label'],
                 'count' => $row['cnt'],
                 'percentage' => $percentage . '%',
@@ -52,7 +51,6 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
     public function headings(): array
     {
         return [
-            'Дата',
             'Этап воронки',
             'Количество',
             'Процент от общего',
@@ -69,10 +67,9 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
     public function columnWidths(): array
     {
         return [
-            'A' => 15,
-            'B' => 30,
-            'C' => 15,
-            'D' => 20,
+            'A' => 30,
+            'B' => 15,
+            'C' => 20,
         ];
     }
     
