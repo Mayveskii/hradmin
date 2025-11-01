@@ -96,8 +96,8 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'not_reached' => ($stageId === 'C1:UC_C6GKX5') ? '✓' : '', // Не дозвонились
                 'selected' => $isSelected ? '✓' : '',
                 'interview_completed' => ($stageId === 'C1:EXECUTING') ? '✓' : '',
-                'interview_scheduled' => ($stageId === 'C1:3') ? '✓' : '',
                 'passed_to_client' => ($stageId === 'C1:1') ? '✓' : '', // Передано на рассмотрение
+                'interview_scheduled' => ($stageId === 'C1:3') ? '✓' : '',
                 'client_interview' => ($stageId === 'C1:5') ? '✓' : '',
                 'offer_made' => ($stageId === 'C1:6') ? '✓' : '',
                 'hired' => ($stageId === 'C1:WON') ? '✓' : '',
@@ -125,8 +125,8 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'Не дозвонились',
             'Отобрано',
             'Интервью завершено',
-            'Собеседование запланировано',
             'Передано заказчику',
+            'Собеседование запланировано',
             'Собеседование у заказчика',
             'Предложение о работе',
             'Трудоустроен',
@@ -158,8 +158,8 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             'H' => 16, // Не дозвонились
             'I' => 12, // Отобрано
             'J' => 20, // Интервью завершено
-            'K' => 22, // Собеседование запланировано
-            'L' => 18, // Передано заказчику
+            'K' => 18, // Передано заказчику
+            'L' => 22, // Собеседование запланировано
             'M' => 25, // Собеседование у заказчика
             'N' => 20, // Предложение о работе
             'O' => 15, // Трудоустроен

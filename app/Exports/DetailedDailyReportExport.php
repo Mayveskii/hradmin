@@ -107,8 +107,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
                 'selected' => $isSelected ? '✓' : '',
                 'interview_completed' => ($stageId === 'C1:EXECUTING') ? '✓' : '',
-                'interview_scheduled' => ($stageId === 'C1:3') ? '✓' : '',
                 'passed_to_client' => ($stageId === 'C1:1') ? '✓' : '', // Передано на рассмотрение
+                'interview_scheduled' => ($stageId === 'C1:3') ? '✓' : '',
                 'client_interview' => ($stageId === 'C1:5') ? '✓' : '',
                 'offer_made' => ($stageId === 'C1:6') ? '✓' : '',
                 'hired' => ($stageId === 'C1:WON') ? '✓' : '',
@@ -133,8 +133,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Просмотрено',
             'Отобрано',
             'Интервью проведено',
-            'Собеседование запланировано',
             'Передано на рассмотрение',
+            'Собеседование запланировано',
             'Собеседование с заказчиком',
             'Предложение о работе',
             'Трудоустройство',
@@ -163,8 +163,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'F' => 12, // Просмотрено
             'G' => 12, // Отобрано
             'H' => 20, // Интервью проведено
-            'I' => 22, // Собеседование запланировано
-            'J' => 22, // Передано на рассмотрение
+            'I' => 22, // Передано на рассмотрение
+            'J' => 22, // Собеседование запланировано
             'K' => 25, // Собеседование с заказчиком
             'L' => 20, // Предложение о работе
             'M' => 15, // Трудоустройство
