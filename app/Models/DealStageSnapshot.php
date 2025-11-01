@@ -22,7 +22,10 @@ class DealStageSnapshot extends Model
         'category_id',
         'source_description',
         'source_id',
+        'city',
+        'uf_crm_selected',
         'vacancy_title',
+        'interview_completed',
         'candidate_name',
         'candidate_age',
         'candidate_profession',
@@ -34,6 +37,7 @@ class DealStageSnapshot extends Model
     protected $casts = [
         'changed_at' => 'datetime',
         'synced_at' => 'datetime',
+        'interview_completed' => 'boolean',
     ];
 }
 

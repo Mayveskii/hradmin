@@ -63,7 +63,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         
         // Получаем детали этих сделок (последняя запись ЗА ЭТОТ ДЕНЬ)
         $latestDealsSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, changed_at')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, interview_completed, changed_at')
             ->whereIn('deal_id', $dealIds)
             ->whereDate('changed_at', $this->date)
             ->orderBy('deal_id')
@@ -107,7 +107,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
                 'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
                 'selected' => $isSelected ? '✓' : '',
-                'interview_completed' => in_array('C1:EXECUTING', $stages) ? '✓' : '',
+                'interview_completed' => $deal->interview_completed ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
                 'client_interview' => in_array('C1:5', $stages) ? '✓' : '',

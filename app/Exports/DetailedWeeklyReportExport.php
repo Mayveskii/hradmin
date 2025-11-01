@@ -50,7 +50,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
         
         // Получаем детали этих сделок (последняя запись ЗА ЭТУ НЕДЕЛЮ)
         $latestDealsSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, uf_crm_selected, changed_at')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, uf_crm_selected, interview_completed, changed_at')
             ->whereIn('deal_id', $dealIds)
             ->whereBetween('changed_at', [$start, $end])
             ->orderBy('deal_id')
@@ -96,7 +96,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
                 'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
                 'selected' => $isSelected ? '✓' : '',
-                'interview_completed' => in_array('C1:EXECUTING', $stages) ? '✓' : '',
+                'interview_completed' => $deal->interview_completed ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
                 'client_interview' => in_array('C1:5', $stages) ? '✓' : '',
