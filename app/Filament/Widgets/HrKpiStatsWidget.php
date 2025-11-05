@@ -20,12 +20,14 @@ class HrKpiStatsWidget extends BaseWidget
             $quarterStart = now()->subDays(90)->toDateString();
 
             // 1. Трудоустроено за месяц (только C1:WON)
-            $hiredThisMonth = DealStageSnapshot::whereBetween('changed_at', [$currentMonthStart, now()->toDateString()])
+            $hiredThisMonth = DealStageSnapshot::whereDate('changed_at', '>=', $currentMonthStart)
+                ->whereDate('changed_at', '<=', now()->toDateString())
                 ->where('stage_id', 'C1:WON')
                 ->distinct('deal_id')
                 ->count('deal_id');
 
-            $hiredLastMonth = DealStageSnapshot::whereBetween('changed_at', [$lastMonthStart, $lastMonthEnd])
+            $hiredLastMonth = DealStageSnapshot::whereDate('changed_at', '>=', $lastMonthStart)
+                ->whereDate('changed_at', '<=', $lastMonthEnd)
                 ->where('stage_id', 'C1:WON')
                 ->distinct('deal_id')
                 ->count('deal_id');
@@ -46,12 +48,14 @@ class HrKpiStatsWidget extends BaseWidget
             }
 
             // 2. Интервью завершено за месяц (interview_completed = true)
-            $interviewsThisMonth = DealStageSnapshot::whereBetween('changed_at', [$currentMonthStart, now()->toDateString()])
+            $interviewsThisMonth = DealStageSnapshot::whereDate('changed_at', '>=', $currentMonthStart)
+                ->whereDate('changed_at', '<=', now()->toDateString())
                 ->where('interview_completed', true)
                 ->distinct('deal_id')
                 ->count('deal_id');
 
-            $interviewsLastMonth = DealStageSnapshot::whereBetween('changed_at', [$lastMonthStart, $lastMonthEnd])
+            $interviewsLastMonth = DealStageSnapshot::whereDate('changed_at', '>=', $lastMonthStart)
+                ->whereDate('changed_at', '<=', $lastMonthEnd)
                 ->where('interview_completed', true)
                 ->distinct('deal_id')
                 ->count('deal_id');

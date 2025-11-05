@@ -48,10 +48,10 @@ class DealsTrendChart extends ChartWidget
                 [
                     'label' => 'Текущий месяц',
                     'data' => $data['currentMonthData'],
-                    'borderColor' => '#10b981',
-                    'backgroundColor' => 'rgba(16, 185, 129, 0.2)',
-                    'fill' => true,
-                    'tension' => 0.35,
+                'borderColor' => '#10b981',
+                'backgroundColor' => 'rgba(16, 185, 129, 0.2)',
+                'fill' => true,
+                'tension' => 0.35,
                 ],
                 [
                     'label' => 'Прошлый месяц',

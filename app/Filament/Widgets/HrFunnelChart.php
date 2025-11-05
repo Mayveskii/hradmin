@@ -41,9 +41,9 @@ class HrFunnelChart extends ChartWidget
                         ->count('deal_id');
                 } else {
                     $count = DealStageSnapshot::whereDate('changed_at', '>=', $monthStart)
-                        ->whereIn('stage_id', $stage['ids'])
-                        ->distinct('deal_id')
-                        ->count('deal_id');
+                    ->whereIn('stage_id', $stage['ids'])
+                    ->distinct('deal_id')
+                    ->count('deal_id');
                 }
 
                 $data[] = $count;
