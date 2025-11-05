@@ -445,7 +445,7 @@ class DailyReport extends Page
                 $query->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
             }
 
-            $dealIds = $query->distinct()->limit(200)->pluck('deal_id')->toArray();
+            $dealIds = $query->distinct('deal_id')->limit(200)->pluck('deal_id')->toArray();
         }
 
         if (empty($dealIds)) {
@@ -460,10 +460,17 @@ class DailyReport extends Page
         $baseUrl = rtrim(config('services.bitrix24.base_url', env('B24_BASE_URL', '')), '/');
         
         foreach ($dealIds as $dealId) {
-            // Получаем детали сделки из БД
+            // Получаем детали сделки из БД: сначала последнюю с заголовком, затем fallback
             $dealData = DealStageSnapshot::where('deal_id', $dealId)
                 ->whereNotNull('deal_title')
+                ->orderBy('changed_at', 'desc')
                 ->first();
+            
+            if (!$dealData) {
+                $dealData = DealStageSnapshot::where('deal_id', $dealId)
+                    ->orderBy('changed_at', 'desc')
+                    ->first();
+            }
             
             // Пропускаем если нет данных о сделке
             if (!$dealData) {
