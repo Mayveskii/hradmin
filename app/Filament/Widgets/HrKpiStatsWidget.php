@@ -13,82 +13,147 @@ class HrKpiStatsWidget extends BaseWidget
     protected function getStats(): array
     {
         return Cache::remember('hr_kpi_stats', now()->addMinutes(5), function () {
-            $today = now()->toDateString();
-            $yesterday = now()->subDay()->toDateString();
-            $weekStart = now()->startOfWeek()->toDateString();
-            $lastWeekStart = now()->subWeek()->startOfWeek()->toDateString();
-            $lastWeekEnd = now()->subWeek()->endOfWeek()->toDateString();
+            $currentMonthStart = now()->startOfMonth()->toDateString();
+            $currentMonthEnd = now()->endOfMonth()->toDateString();
+            $lastMonthStart = now()->subMonth()->startOfMonth()->toDateString();
+            $lastMonthEnd = now()->subMonth()->endOfMonth()->toDateString();
+            $quarterStart = now()->subDays(90)->toDateString();
 
-            // Сегодня трудоустроено
-            $hiredToday = DealStageSnapshot::whereDate('changed_at', $today)
-                ->whereIn('stage_id', ['C1:WON', 'C1:6', 'C3:WON', 'C5:WON'])
+            // 1. Трудоустроено за месяц (только C1:WON)
+            $hiredThisMonth = DealStageSnapshot::whereBetween('changed_at', [$currentMonthStart, now()->toDateString()])
+                ->where('stage_id', 'C1:WON')
                 ->distinct('deal_id')
                 ->count('deal_id');
 
-            $hiredYesterday = DealStageSnapshot::whereDate('changed_at', $yesterday)
-                ->whereIn('stage_id', ['C1:WON', 'C1:6', 'C3:WON', 'C5:WON'])
+            $hiredLastMonth = DealStageSnapshot::whereBetween('changed_at', [$lastMonthStart, $lastMonthEnd])
+                ->where('stage_id', 'C1:WON')
                 ->distinct('deal_id')
                 ->count('deal_id');
 
-            $hiredTrend = $hiredYesterday > 0 
-                ? round((($hiredToday - $hiredYesterday) / $hiredYesterday) * 100, 1) 
-                : ($hiredToday > 0 ? 100 : 0);
+            $hiredTrend = $hiredLastMonth > 0 
+                ? round((($hiredThisMonth - $hiredLastMonth) / $hiredLastMonth) * 100, 1) 
+                : ($hiredThisMonth > 0 ? 100 : 0);
 
-            // На этой неделе интервью
-            $interviewsWeek = DealStageSnapshot::whereDate('changed_at', '>=', $weekStart)
-                ->whereIn('stage_id', ['C1:3', 'C1:EXECUTING', 'C1:UC_1W3KZV'])
+            // График за последние 30 дней (трудоустроено по дням)
+            $hiredChartData = [];
+            for ($i = 29; $i >= 0; $i--) {
+                $date = now()->subDays($i)->toDateString();
+                $count = DealStageSnapshot::whereDate('changed_at', $date)
+                    ->where('stage_id', 'C1:WON')
+                    ->distinct('deal_id')
+                    ->count('deal_id');
+                $hiredChartData[] = $count;
+            }
+
+            // 2. Интервью завершено за месяц (interview_completed = true)
+            $interviewsThisMonth = DealStageSnapshot::whereBetween('changed_at', [$currentMonthStart, now()->toDateString()])
+                ->where('interview_completed', true)
                 ->distinct('deal_id')
                 ->count('deal_id');
 
-            $interviewsLastWeek = DealStageSnapshot::whereBetween('changed_at', [$lastWeekStart, $lastWeekEnd])
-                ->whereIn('stage_id', ['C1:3', 'C1:EXECUTING', 'C1:UC_1W3KZV'])
+            $interviewsLastMonth = DealStageSnapshot::whereBetween('changed_at', [$lastMonthStart, $lastMonthEnd])
+                ->where('interview_completed', true)
                 ->distinct('deal_id')
                 ->count('deal_id');
 
-            $interviewsTrend = $interviewsLastWeek > 0 
-                ? round((($interviewsWeek - $interviewsLastWeek) / $interviewsLastWeek) * 100, 1) 
-                : ($interviewsWeek > 0 ? 100 : 0);
+            $interviewsTrend = $interviewsLastMonth > 0 
+                ? round((($interviewsThisMonth - $interviewsLastMonth) / $interviewsLastMonth) * 100, 1) 
+                : ($interviewsThisMonth > 0 ? 100 : 0);
 
-            // Конверсия итоговая (просмотрено -> трудоустроено)
-            $viewedTotal = DealStageSnapshot::whereDate('changed_at', '>=', $weekStart)
+            // График интервью за последние 30 дней
+            $interviewsChartData = [];
+            for ($i = 29; $i >= 0; $i--) {
+                $date = now()->subDays($i)->toDateString();
+                $count = DealStageSnapshot::whereDate('changed_at', $date)
+                    ->where('interview_completed', true)
+                    ->distinct('deal_id')
+                    ->count('deal_id');
+                $interviewsChartData[] = $count;
+            }
+
+            // 3. Конверсия за квартал (90 дней): Просмотрено → Трудоустроено
+            $viewedQuarter = DealStageSnapshot::whereDate('changed_at', '>=', $quarterStart)
                 ->where('stage_id', 'C1:NEW')
                 ->distinct('deal_id')
                 ->count('deal_id');
 
-            $hiredTotal = DealStageSnapshot::whereDate('changed_at', '>=', $weekStart)
-                ->whereIn('stage_id', ['C1:WON', 'C1:6'])
+            $hiredQuarter = DealStageSnapshot::whereDate('changed_at', '>=', $quarterStart)
+                ->where('stage_id', 'C1:WON')
                 ->distinct('deal_id')
                 ->count('deal_id');
 
-            $conversion = $viewedTotal > 0 ? round(($hiredTotal / $viewedTotal) * 100, 1) : 0;
+            $conversion = $viewedQuarter > 0 ? round(($hiredQuarter / $viewedQuarter) * 100, 1) : 0;
 
-            // Активных вакансий (mock - можно расширить)
-            $activeVacancies = 12; // TODO: implement real count from Bitrix
+            // График конверсии за последние 30 дней (скользящая конверсия)
+            $conversionChartData = [];
+            for ($i = 29; $i >= 0; $i--) {
+                $date = now()->subDays($i)->toDateString();
+                $viewed = DealStageSnapshot::whereDate('changed_at', '>=', now()->subDays($i + 90)->toDateString())
+                    ->whereDate('changed_at', '<=', $date)
+                    ->where('stage_id', 'C1:NEW')
+                    ->distinct('deal_id')
+                    ->count('deal_id');
+                $hired = DealStageSnapshot::whereDate('changed_at', '>=', now()->subDays($i + 90)->toDateString())
+                    ->whereDate('changed_at', '<=', $date)
+                    ->where('stage_id', 'C1:WON')
+                    ->distinct('deal_id')
+                    ->count('deal_id');
+                $conversionChartData[] = $viewed > 0 ? round(($hired / $viewed) * 100, 1) : 0;
+            }
+
+            // 4. Активных кандидатов (в работе, не в финальных стадиях)
+            $finalStages = ['C1:WON', 'C1:LOSE', 'C1:UC_549LAB', 'C1:14', 'C1:13', 'C1:9'];
+            
+            // Получаем последнюю стадию для каждой сделки
+            $latestDealsSub = DB::table('deal_stage_snapshots')
+                ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id')
+                ->orderBy('deal_id')
+                ->orderBy('changed_at', 'desc');
+            
+            $activeCandidates = DB::query()->fromSub($latestDealsSub, 'latest')
+                ->whereNotIn('stage_id', $finalStages)
+                ->count();
+
+            // График активных кандидатов за последние 30 дней
+            $activeCandidatesChartData = [];
+            for ($i = 29; $i >= 0; $i--) {
+                $date = now()->subDays($i)->toDateString();
+                $latestDealsSubForDate = DB::table('deal_stage_snapshots')
+                    ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id')
+                    ->whereDate('changed_at', '<=', $date)
+                    ->orderBy('deal_id')
+                    ->orderBy('changed_at', 'desc');
+                
+                $count = DB::query()->fromSub($latestDealsSubForDate, 'latest')
+                    ->whereNotIn('stage_id', $finalStages)
+                    ->count();
+                $activeCandidatesChartData[] = $count;
+            }
 
             return [
-                Stat::make('Сегодня трудоустроено', $hiredToday)
-                    ->description($hiredTrend >= 0 ? "↑ +{$hiredTrend}%" : "↓ {$hiredTrend}%")
+                Stat::make('Трудоустроено (месяц)', $hiredThisMonth)
+                    ->description($hiredTrend >= 0 ? "↑ +{$hiredTrend}% к прошлому месяцу" : "↓ {$hiredTrend}% к прошлому месяцу")
                     ->descriptionIcon($hiredTrend >= 0 ? 'heroicon-m-arrow-trending-up' : 'heroicon-m-arrow-trending-down')
                     ->color($hiredTrend >= 0 ? 'success' : 'danger')
-                    ->chart([3, 5, 4, 6, 8, 7, $hiredToday]),
+                    ->chart($hiredChartData),
 
-                Stat::make('На этой неделе интервью', $interviewsWeek)
-                    ->description($interviewsTrend >= 0 ? "↑ +{$interviewsTrend}%" : "↓ {$interviewsTrend}%")
+                Stat::make('Интервью завершено (месяц)', $interviewsThisMonth)
+                    ->description($interviewsTrend >= 0 ? "↑ +{$interviewsTrend}% к прошлому месяцу" : "↓ {$interviewsTrend}% к прошлому месяцу")
                     ->descriptionIcon($interviewsTrend >= 0 ? 'heroicon-m-arrow-trending-up' : 'heroicon-m-arrow-trending-down')
                     ->color($interviewsTrend >= 0 ? 'success' : 'warning')
-                    ->chart([15, 20, 18, 25, 22, 30, $interviewsWeek]),
+                    ->chart($interviewsChartData),
 
-                Stat::make('Конверсия итоговая', $conversion . '%')
-                    ->description('Просмотрено → Трудоустроено')
+                Stat::make('Конверсия (квартал)', $conversion . '%')
+                    ->description('Просмотрено → Трудоустроено (90 дней)')
                     ->descriptionIcon('heroicon-m-chart-bar')
                     ->color('info')
-                    ->chart([0.8, 0.9, 1.1, 1.0, 1.2, 1.1, $conversion]),
+                    ->chart($conversionChartData),
 
-                Stat::make('Активных вакансий', $activeVacancies)
-                    ->description('Открытых позиций')
-                    ->descriptionIcon('heroicon-m-briefcase')
+                Stat::make('Активных кандидатов', $activeCandidates)
+                    ->description('В работе сейчас')
+                    ->descriptionIcon('heroicon-m-user-group')
                     ->color('gray')
-                    ->chart([10, 11, 12, 11, 13, 12, $activeVacancies]),
+                    ->chart($activeCandidatesChartData),
             ];
         });
     }

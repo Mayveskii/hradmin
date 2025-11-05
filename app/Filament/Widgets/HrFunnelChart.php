@@ -9,24 +9,22 @@ use Illuminate\Support\Facades\DB;
 
 class HrFunnelChart extends ChartWidget
 {
-    protected static ?string $heading = 'Воронка конверсии HR (за неделю)';
+    protected static ?string $heading = 'Воронка конверсии HR (месяц)';
     protected static ?int $contentHeight = 350;
-    protected static ?int $sort = 1; // Первый виджет
+    protected static ?int $sort = 1;
 
     protected function getData(): array
     {
-        return Cache::remember('hr_funnel_week', now()->addMinutes(5), function () {
-            $weekStart = now()->startOfWeek()->toDateString();
-            $hrFunnel = config('hr_funnel', []);
-            $statusesCache = Cache::get('b24:statuses:v1', []);
+        return Cache::remember('hr_funnel_month', now()->addMinutes(5), function () {
+            $monthStart = now()->startOfMonth()->toDateString();
 
-            // Этапы воронки (с учетом реальных stage_id)
+            // Этапы воронки с правильными стадиями
             $funnelStages = [
                 ['ids' => ['C1:NEW'], 'label' => 'Просмотрено'],
                 ['ids' => ['C1:1', 'C1:UC_C6GKX5'], 'label' => 'Отобрано в работу'],
-                ['ids' => ['C1:3', 'C1:EXECUTING', 'C1:UC_1W3KZV'], 'label' => 'Интервью'],
+                ['type' => 'interview_completed', 'label' => 'Интервью завершено'],
                 ['ids' => ['C1:2', 'C1:5'], 'label' => 'Передано заказчику'],
-                ['ids' => ['C1:WON', 'C1:6'], 'label' => 'Трудоустроено'],
+                ['ids' => ['C1:WON'], 'label' => 'Трудоустроено'],
             ];
 
             $data = [];
@@ -35,10 +33,18 @@ class HrFunnelChart extends ChartWidget
             $prevCount = 0;
 
             foreach ($funnelStages as $index => $stage) {
-                $count = DealStageSnapshot::whereDate('changed_at', '>=', $weekStart)
-                    ->whereIn('stage_id', $stage['ids'])
-                    ->distinct('deal_id')
-                    ->count('deal_id');
+                // Интервью завершено - проверяем по полю interview_completed
+                if (isset($stage['type']) && $stage['type'] === 'interview_completed') {
+                    $count = DealStageSnapshot::whereDate('changed_at', '>=', $monthStart)
+                        ->where('interview_completed', true)
+                        ->distinct('deal_id')
+                        ->count('deal_id');
+                } else {
+                    $count = DealStageSnapshot::whereDate('changed_at', '>=', $monthStart)
+                        ->whereIn('stage_id', $stage['ids'])
+                        ->distinct('deal_id')
+                        ->count('deal_id');
+                }
 
                 $data[] = $count;
                 $labels[] = $stage['label'];
