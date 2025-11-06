@@ -389,6 +389,7 @@ class SyncStageHistory extends Command
                                     $newRecord->changed_at = $resultDateTime;
                                     $newRecord->synced_at = now();
                                     $newRecord->interview_result = $interviewResult;
+                                    $newRecord->stage_id = null; // Не копируем стадию, чтобы не считалась как переход
                                     $newRecord->save();
                                 }
                             }
