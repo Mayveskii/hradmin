@@ -360,7 +360,7 @@ class SyncStageHistory extends Command
                                     if (isset($resultResponse['result']) && count($resultResponse['result']) > 0) {
                                         $result = $resultResponse['result'][0];
                                         $interviewResult = $result['text'] ?? 'Результат зафиксирован';
-                                        $resultDate = $result['createdDate'] ?? null;
+                                        $resultDate = $result['createdAt'] ?? null;
                                         break;
                                     }
                                 }

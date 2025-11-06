@@ -29,7 +29,7 @@ if (isset($tasksResponse['result']['tasks']) && count($tasksResponse['result']['
         if (isset($resultResponse['result']) && count($resultResponse['result']) > 0) {
             $result = $resultResponse['result'][0];
             $interviewResult = $result['text'] ?? 'Результат зафиксирован';
-            $resultDate = $result['createdDate'] ?? null;
+            $resultDate = $result['createdAt'] ?? null;
             echo "  ✓ Найден результат\n";
             echo "  Дата: {$resultDate}\n";
             echo "  Текст: " . substr($interviewResult, 0, 50) . "...\n";
