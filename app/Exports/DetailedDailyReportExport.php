@@ -109,24 +109,12 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // Если сделка помечена как отказ в CRM, не считаем её отобранной
             $isSelected = !$isRefusal && (in_array('C1:NEW', $stages) && !empty(array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15'])));
             
-            // Проверяем реально ли просмотрен
+            // Проверяем реально ли просмотрен - только если был переход из NEW в другую стадию
             $isReallyViewed = false;
             if (in_array('C1:NEW', $stages)) {
-                // Если прошел хотя бы одну стадию кроме NEW и отказов - точно просмотрен
                 $progressStages = array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
                 if (!empty($progressStages)) {
                     $isReallyViewed = true;
-                } else {
-                    // Иначе проверяем date_modify > date_create
-                    $dealDates = DealStageSnapshot::where('deal_id', $deal->deal_id)
-                        ->whereNotNull('date_create')
-                        ->whereNotNull('date_modify')
-                        ->select('date_create', 'date_modify')
-                        ->first();
-                    
-                    if ($dealDates && $dealDates->date_modify > $dealDates->date_create) {
-                        $isReallyViewed = true;
-                    }
                 }
             }
             
