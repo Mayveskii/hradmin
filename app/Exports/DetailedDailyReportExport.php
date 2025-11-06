@@ -63,7 +63,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         
         // Получаем детали этих сделок (последняя запись ЗА ЭТОТ ДЕНЬ)
         $latestDealsSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, interview_completed, changed_at')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, interview_completed, interview_result, changed_at')
             ->whereIn('deal_id', $dealIds)
             ->whereDate('changed_at', $this->date)
             ->orderBy('deal_id')
