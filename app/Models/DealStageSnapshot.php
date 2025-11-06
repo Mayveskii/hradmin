@@ -26,6 +26,7 @@ class DealStageSnapshot extends Model
         'uf_crm_selected',
         'vacancy_title',
         'interview_completed',
+        'interview_result',
         'candidate_name',
         'candidate_age',
         'candidate_profession',

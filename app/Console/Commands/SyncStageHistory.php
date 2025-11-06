@@ -278,7 +278,7 @@ class SyncStageHistory extends Command
                 try {
                         $response = $client->get($method, [
                             'filter' => ['ID' => $chunk],
-                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'SOURCE_ID', 'UF_CRM_1758696624647', 'COMPANY_ID', 'UF_CRM_HH_TITLE_VACANCY', 'COMMENTS', 'UF_CRM_VAC_CITY', 'UF_CRM_1731319113', 'UF_CRM_1760529061059']
+                            'select' => ['ID', 'TITLE', 'CONTACT_ID', 'ASSIGNED_BY_ID', 'CATEGORY_ID', 'SOURCE_DESCRIPTION', 'SOURCE_ID', 'UF_CRM_1758696624647', 'COMPANY_ID', 'UF_CRM_HH_TITLE_VACANCY', 'COMMENTS', 'UF_CRM_VAC_CITY', 'UF_CRM_1731319113', 'UF_CRM_1760529061059', 'UF_CRM_1744097031', 'DATE_CREATE', 'DATE_MODIFY']
                         ]);
                     
                     // Логируем только метаданные без чувствительных данных
@@ -356,6 +356,7 @@ class SyncStageHistory extends Command
                                 'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
                                 'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? null,
                                 'interview_completed' => isset($deal['UF_CRM_1760529061059']) && $deal['UF_CRM_1760529061059'] === '1',
+                                'interview_result' => $deal['UF_CRM_1744097031'] ?? null,
                                 'candidate_name' => $vacancyData['candidate_name'] ?? null,
                                 'candidate_age' => $vacancyData['candidate_age'] ?? null,
                                 'candidate_profession' => $vacancyData['candidate_profession'] ?? null,
