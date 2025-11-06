@@ -347,6 +347,7 @@ class SyncStageHistory extends Command
                         
                         // Проверяем наличие результата в задачах по сделке
                         $interviewResult = null;
+                        $resultDate = null;
                         try {
                             $tasksResponse = $client->get('tasks.task.list', [
                                 'filter' => ['UF_CRM_TASK' => 'D_' . $dealId],
@@ -357,13 +358,40 @@ class SyncStageHistory extends Command
                                 foreach ($tasksResponse['result']['tasks'] as $task) {
                                     $resultResponse = $client->get('tasks.task.result.list', ['taskId' => $task['id']]);
                                     if (isset($resultResponse['result']) && count($resultResponse['result']) > 0) {
-                                        $interviewResult = $resultResponse['result'][0]['text'] ?? 'Результат зафиксирован';
+                                        $result = $resultResponse['result'][0];
+                                        $interviewResult = $result['text'] ?? 'Результат зафиксирован';
+                                        $resultDate = $result['createdDate'] ?? null;
                                         break;
                                     }
                                 }
                             }
                         } catch (\Exception $e) {
                             // Игнорируем ошибки при получении задач
+                        }
+                        
+                        // Если есть результат и дата - создаем запись за эту дату
+                        if ($interviewResult && $resultDate) {
+                            $resultDateTime = \Carbon\Carbon::parse($resultDate);
+                            
+                            // Проверяем есть ли уже запись за эту дату
+                            $existingRecord = DealStageSnapshot::where('deal_id', $dealId)
+                                ->whereDate('changed_at', $resultDateTime->toDateString())
+                                ->first();
+                            
+                            if (!$existingRecord) {
+                                // Берем последнюю запись для копирования данных
+                                $lastRecord = DealStageSnapshot::where('deal_id', $dealId)
+                                    ->orderBy('changed_at', 'desc')
+                                    ->first();
+                                
+                                if ($lastRecord) {
+                                    $newRecord = $lastRecord->replicate();
+                                    $newRecord->changed_at = $resultDateTime;
+                                    $newRecord->synced_at = now();
+                                    $newRecord->interview_result = $interviewResult;
+                                    $newRecord->save();
+                                }
+                            }
                         }
                         
                         DealStageSnapshot::where('deal_id', $dealId)
