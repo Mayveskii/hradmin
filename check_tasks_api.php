@@ -26,16 +26,16 @@ try {
         'select' => ['ID', 'TITLE', 'STATUS', 'CLOSED_DATE', 'DESCRIPTION']
     ]);
     
+    echo "  RAW RESPONSE:\n";
+    print_r($response);
+    echo "\n";
+    
     if (empty($response)) {
         echo "  Пусто (нет задач или нет доступа)\n\n";
     } else {
-        echo "  Найдено задач: " . count($response) . "\n";
-        foreach ($response as $task) {
-            echo "  Задача ID: {$task['ID']}\n";
-            echo "  Название: {$task['TITLE']}\n";
-            echo "  Статус: {$task['STATUS']}\n";
-            echo "  Закрыта: " . ($task['CLOSED_DATE'] ?? 'нет') . "\n";
-            echo "  ---\n";
+        echo "  Тип ответа: " . gettype($response) . "\n";
+        if (is_array($response)) {
+            echo "  Найдено элементов: " . count($response) . "\n";
         }
     }
 } catch (\Exception $e) {
@@ -54,16 +54,9 @@ try {
         'select' => ['ID', 'TYPE_ID', 'ASSOCIATED_ENTITY_ID', 'CREATED', 'COMMENT']
     ]);
     
-    if (empty($response)) {
-        echo "  Пусто\n\n";
-    } else {
-        echo "  Найдено записей: " . count($response) . "\n";
-        foreach ($response as $item) {
-            echo "  Timeline ID: {$item['ID']}\n";
-            echo "  Associated Entity: {$item['ASSOCIATED_ENTITY_ID']}\n";
-            print_r($item);
-        }
-    }
+    echo "  RAW RESPONSE:\n";
+    print_r($response);
+    echo "\n";
 } catch (\Exception $e) {
     echo "  Ошибка: " . $e->getMessage() . "\n\n";
 }
