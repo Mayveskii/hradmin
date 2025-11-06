@@ -19,7 +19,9 @@ echo "Получаем все поля сделки {$testDealId}...\n\n";
 try {
     $response = $client->get('crm.deal.get', ['id' => $testDealId]);
     
-    echo "ВСЕ ПОЛЯ СДЕЛКИ:\n";
+    echo "RAW RESPONSE:\n";
+    print_r($response);
+    echo "\n\nВСЕ ПОЛЯ СДЕЛКИ:\n";
     
     // Ищем поля связанные с задачами
     $taskRelatedFields = [];
