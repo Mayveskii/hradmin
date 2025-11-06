@@ -10,30 +10,20 @@ use App\Models\DealStageSnapshot;
 echo "=== ТЕСТ ЛОГИКИ ОТЧЕТА ДЛЯ КАРИМОВОЙ ===\n\n";
 
 $dealId = 14869;
-$reportDate = '2025-11-05'; // Дата отчета
 
-// Получаем все записи по этой сделке за день
-$deals = DealStageSnapshot::where('deal_id', $dealId)
-    ->whereDate('changed_at', $reportDate)
+// Получаем ВСЕ записи по сделке
+$allDeals = DealStageSnapshot::where('deal_id', $dealId)
+    ->orderBy('changed_at', 'asc')
     ->get();
 
-echo "Записей по сделке {$dealId} за {$reportDate}: " . $deals->count() . "\n\n";
+echo "Всего записей по сделке {$dealId}: " . $allDeals->count() . "\n\n";
 
-if ($deals->count() > 0) {
-    foreach ($deals as $deal) {
-        echo "Stage: {$deal->stage_id}\n";
-        echo "Changed at: {$deal->changed_at}\n";
-        echo "Interview Result: " . (!empty($deal->interview_result) ? 'ЕСТЬ' : 'НЕТ') . "\n";
-        echo "---\n";
-    }
-    
-    // Берем первую запись (как в отчете)
-    $deal = $deals->first();
-    echo "\nПроверка логики для отчета:\n";
-    echo "Interview Result не пустой: " . (!empty($deal->interview_result) ? 'ДА' : 'НЕТ') . "\n";
-    echo "Галочка должна быть: " . (!empty($deal->interview_result) ? 'ДА' : 'НЕТ') . "\n";
-} else {
-    echo "Записей за эту дату нет\n";
+echo "История стадий:\n";
+foreach ($allDeals as $deal) {
+    echo "Дата: {$deal->changed_at->format('Y-m-d H:i:s')}\n";
+    echo "Стадия: {$deal->stage_id} ({$deal->stage_name})\n";
+    echo "Interview Result: " . (!empty($deal->interview_result) ? substr($deal->interview_result, 0, 50) . '...' : 'НЕТ') . "\n";
+    echo "---\n";
 }
 
 echo "\n✅ Тест завершен\n";
