@@ -114,12 +114,13 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             if (in_array('C1:NEW', $stages)) {
                 // Получаем date_modify и date_create для этой сделки
                 $dealDates = DealStageSnapshot::where('deal_id', $deal->deal_id)
-                    ->whereNotNull('date_create')
-                    ->whereNotNull('date_modify')
                     ->select('date_create', 'date_modify')
                     ->first();
                 
-                if ($dealDates && $dealDates->date_modify > $dealDates->date_create) {
+                // Если поля не заполнены (старые данные) - считаем просмотренным (обратная совместимость)
+                if (!$dealDates || !$dealDates->date_create || !$dealDates->date_modify) {
+                    $isReallyViewed = true;
+                } elseif ($dealDates->date_modify > $dealDates->date_create) {
                     $isReallyViewed = true;
                 }
             }
