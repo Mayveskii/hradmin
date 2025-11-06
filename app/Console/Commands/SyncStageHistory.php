@@ -345,6 +345,27 @@ class SyncStageHistory extends Command
                             $sourceDescription = 'Не указан';
                         }
                         
+                        // Проверяем наличие результата в задачах по сделке
+                        $interviewResult = null;
+                        try {
+                            $tasksResponse = $client->get('tasks.task.list', [
+                                'filter' => ['UF_CRM_TASK' => 'D_' . $dealId],
+                                'select' => ['ID', 'TITLE']
+                            ]);
+                            
+                            if (isset($tasksResponse['result']['tasks']) && count($tasksResponse['result']['tasks']) > 0) {
+                                foreach ($tasksResponse['result']['tasks'] as $task) {
+                                    $resultResponse = $client->get('tasks.task.result.list', ['taskId' => $task['id']]);
+                                    if (isset($resultResponse['result']) && count($resultResponse['result']) > 0) {
+                                        $interviewResult = $resultResponse['result'][0]['text'] ?? 'Результат зафиксирован';
+                                        break;
+                                    }
+                                }
+                            }
+                        } catch (\Exception $e) {
+                            // Игнорируем ошибки при получении задач
+                        }
+                        
                         DealStageSnapshot::where('deal_id', $dealId)
                             ->update([
                                 'deal_title' => $deal['TITLE'] ?? '',
@@ -356,7 +377,7 @@ class SyncStageHistory extends Command
                                 'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
                                 'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? null,
                                 'interview_completed' => isset($deal['UF_CRM_1760529061059']) && $deal['UF_CRM_1760529061059'] === '1',
-                                'interview_result' => $deal['UF_CRM_1744097031'] ?? null,
+                                'interview_result' => $interviewResult,
                                 'candidate_name' => $vacancyData['candidate_name'] ?? null,
                                 'candidate_age' => $vacancyData['candidate_age'] ?? null,
                                 'candidate_profession' => $vacancyData['candidate_profession'] ?? null,
