@@ -21,9 +21,28 @@ echo "Найдена сделка ID: {$dealId}\n\n";
 
 // Получаем активности по сделке (включая календарные события)
 echo "2. Получаем активности/события по сделке...\n";
-$url = $baseUrl . "crm.activity.list?filter[OWNER_TYPE_ID]=2&filter[OWNER_ID]={$dealId}&select[]=*";
+$url = $baseUrl . "crm.activity.list?filter[OWNER_TYPE_ID]=2&filter[OWNER_ID]={$dealId}";
+echo "URL: {$url}\n";
 $response = file_get_contents($url);
 $activities = json_decode($response, true);
+
+// Если не получилось, пробуем через deal.get с полями активностей
+if (!isset($activities['result']) || empty($activities['result'])) {
+    echo "Пробуем через crm.deal.get...\n";
+    $url = $baseUrl . "crm.deal.get?ID={$dealId}";
+    $response = file_get_contents($url);
+    $dealData = json_decode($response, true);
+    
+    echo "Данные сделки получены, проверяем UF поля...\n";
+    foreach ($dealData['result'] as $key => $val) {
+        if (strpos($key, 'UF_CRM') === 0 && !empty($val)) {
+            echo "  {$key}: " . (is_array($val) ? json_encode($val) : $val) . "\n";
+        }
+    }
+}
+
+echo "\n";
+
 
 if (isset($activities['result']) && count($activities['result']) > 0) {
     echo "Найдено активностей: " . count($activities['result']) . "\n\n";
