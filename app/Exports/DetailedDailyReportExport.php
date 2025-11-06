@@ -82,9 +82,13 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 ->orderBy('changed_at', 'desc')
                 ->value('stage_id');
             
-            // Получаем все переходы за день
+            // Получаем все переходы за день (исключаем записи созданные только для результата собеседования)
             $stagesInDay = DealStageSnapshot::where('deal_id', $deal->deal_id)
                 ->whereDate('changed_at', $this->date)
+                ->where(function($query) {
+                    $query->whereNull('interview_result')
+                          ->orWhere('interview_result', '=', '');
+                })
                 ->pluck('stage_id')
                 ->toArray();
             

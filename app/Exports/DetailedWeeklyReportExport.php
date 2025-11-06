@@ -69,9 +69,13 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 ->orderBy('changed_at', 'desc')
                 ->value('stage_id');
             
-            // Получаем все переходы за неделю
+            // Получаем все переходы за неделю (исключаем записи созданные только для результата собеседования)
             $stagesInWeek = DealStageSnapshot::where('deal_id', $deal->deal_id)
                 ->whereBetween('changed_at', [$start, $end])
+                ->where(function($query) {
+                    $query->whereNull('interview_result')
+                          ->orWhere('interview_result', '=', '');
+                })
                 ->pluck('stage_id')
                 ->toArray();
             
