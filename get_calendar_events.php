@@ -13,11 +13,26 @@ $userId = 6265;
 $from = date('Y-m-d', strtotime('-7 days'));
 $to = date('Y-m-d', strtotime('+1 day'));
 
-$url = $baseUrl . "calendar.event.get?type=user&ownerId={$userId}&from={$from}&to={$to}";
-echo "URL: {$url}\n\n";
+// Пробуем разные типы календарей
+$types = ['user', 'company'];
 
-$response = file_get_contents($url);
-$data = json_decode($response, true);
+$allEvents = [];
+foreach ($types as $type) {
+    $url = $baseUrl . "calendar.event.get?type={$type}&ownerId={$userId}&from={$from}&to={$to}";
+    echo "Пробуем тип: {$type}\n";
+    
+    $response = @file_get_contents($url);
+    if ($response) {
+        $data = json_decode($response, true);
+        if (isset($data['result']) && is_array($data['result'])) {
+            $allEvents = array_merge($allEvents, $data['result']);
+            echo "  Найдено: " . count($data['result']) . " событий\n";
+        }
+    }
+}
+
+echo "\nВсего событий: " . count($allEvents) . "\n\n";
+$data = ['result' => $allEvents];
 
 if (isset($data['result'])) {
     $events = $data['result'];
