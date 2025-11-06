@@ -63,11 +63,21 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             // Используем уже полученную последнюю стадию из основного запроса
             $stageId = $deal->stage_id;
             
-            // Получаем все этапы для этой сделки за неделю (для галочек "Просмотрено" и "Отобрано")
-            $stages = DealStageSnapshot::where('deal_id', $deal->deal_id)
+            // Получаем стадию на НАЧАЛО недели (последняя запись до начала выбранной недели)
+            $stageAtWeekStart = DealStageSnapshot::where('deal_id', $deal->deal_id)
+                ->where('changed_at', '<', $start)
+                ->orderBy('changed_at', 'desc')
+                ->value('stage_id');
+            
+            // Получаем все переходы за неделю
+            $stagesInWeek = DealStageSnapshot::where('deal_id', $deal->deal_id)
                 ->whereBetween('changed_at', [$start, $end])
                 ->pluck('stage_id')
                 ->toArray();
+            
+            // Объединяем: стадия на начало недели + все переходы за неделю
+            $stages = $stageAtWeekStart ? array_merge([$stageAtWeekStart], $stagesInWeek) : $stagesInWeek;
+            $stages = array_unique($stages);
             
             $isColdSearch = empty($deal->deal_title) || str_starts_with($deal->deal_title, 'Сделка #');
             

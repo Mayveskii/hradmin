@@ -76,11 +76,21 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // Используем уже полученную последнюю стадию из основного запроса
             $stageId = $deal->stage_id;
             
-            // Получаем все этапы для этой сделки за день (для галочек)
-            $stages = DealStageSnapshot::where('deal_id', $deal->deal_id)
+            // Получаем стадию на НАЧАЛО дня (последняя запись до начала выбранной даты)
+            $stageAtDayStart = DealStageSnapshot::where('deal_id', $deal->deal_id)
+                ->where('changed_at', '<', $this->date . ' 00:00:00')
+                ->orderBy('changed_at', 'desc')
+                ->value('stage_id');
+            
+            // Получаем все переходы за день
+            $stagesInDay = DealStageSnapshot::where('deal_id', $deal->deal_id)
                 ->whereDate('changed_at', $this->date)
                 ->pluck('stage_id')
                 ->toArray();
+            
+            // Объединяем: стадия на начало дня + все переходы за день
+            $stages = $stageAtDayStart ? array_merge([$stageAtDayStart], $stagesInDay) : $stagesInDay;
+            $stages = array_unique($stages);
             
             $isColdSearch = empty($deal->deal_title) || str_starts_with($deal->deal_title, 'Сделка #');
             
