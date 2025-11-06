@@ -361,6 +361,8 @@ class SyncStageHistory extends Command
                                 'candidate_profession' => $vacancyData['candidate_profession'] ?? null,
                                 'candidate_experience' => $vacancyData['candidate_experience'] ?? null,
                                 'candidate_skills' => $vacancyData['candidate_skills'] ?? null,
+                                'date_create' => $deal['DATE_CREATE'] ?? null,
+                                'date_modify' => $deal['DATE_MODIFY'] ?? null,
                             ]);
                     }
                     

@@ -32,11 +32,15 @@ class DealStageSnapshot extends Model
         'candidate_experience',
         'candidate_skills',
         'customer_name',
+        'date_create',
+        'date_modify',
     ];
 
     protected $casts = [
         'changed_at' => 'datetime',
         'synced_at' => 'datetime',
+        'date_create' => 'datetime',
+        'date_modify' => 'datetime',
         'interview_completed' => 'boolean',
     ];
 }

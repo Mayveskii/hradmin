@@ -109,13 +109,28 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // Если сделка помечена как отказ в CRM, не считаем её отобранной
             $isSelected = !$isRefusal && (in_array('C1:NEW', $stages) && !empty(array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15'])));
             
+            // Проверяем реально ли просмотрен (date_modify > date_create)
+            $isReallyViewed = false;
+            if (in_array('C1:NEW', $stages)) {
+                // Получаем date_modify и date_create для этой сделки
+                $dealDates = DealStageSnapshot::where('deal_id', $deal->deal_id)
+                    ->whereNotNull('date_create')
+                    ->whereNotNull('date_modify')
+                    ->select('date_create', 'date_modify')
+                    ->first();
+                
+                if ($dealDates && $dealDates->date_modify > $dealDates->date_create) {
+                    $isReallyViewed = true;
+                }
+            }
+            
             $collection->push([
                 'vacancy_title' => $deal->vacancy_title ?? '',
                 'city' => $deal->city ?? '',
                 'customer_name' => $deal->customer_name ?? '',
                 'responsible' => $deal->assigned_by_name ?? '',
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
-                'viewed' => in_array('C1:NEW', $stages) ? '✓' : '',
+                'viewed' => $isReallyViewed ? '✓' : '',
                 'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
                 'selected' => $isSelected ? '✓' : '',
                 'interview_completed' => $deal->interview_completed ? '✓' : '',
