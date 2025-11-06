@@ -122,6 +122,11 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 }
             }
             
+            // ПРОПУСКАЕМ новые отклики, которые не просмотрены и не двигались по воронке
+            if (!$isReallyViewed && empty($deal->interview_result) && count($stagesInDay) === 1 && in_array('C1:NEW', $stagesInDay)) {
+                continue;
+            }
+            
             $collection->push([
                 'vacancy_title' => $deal->vacancy_title ?? '',
                 'city' => $deal->city ?? '',

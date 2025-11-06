@@ -109,6 +109,11 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 }
             }
             
+            // ПРОПУСКАЕМ новые отклики, которые не просмотрены и не двигались по воронке
+            if (!$isReallyViewed && empty($deal->interview_result) && count($stagesInWeek) === 1 && in_array('C1:NEW', $stagesInWeek)) {
+                continue;
+            }
+            
             $collection->push([
                 'vacancy_title' => $deal->vacancy_title ?? '',
                 'phone' => $deal->deal_phone ?? '',
