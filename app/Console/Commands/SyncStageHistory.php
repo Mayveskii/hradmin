@@ -171,6 +171,7 @@ class SyncStageHistory extends Command
                                         'vacancy_title' => $dealData->vacancy_title,
                                         'candidate_name' => $dealData->candidate_name,
                                         'customer_name' => $dealData->customer_name,
+                                        'interview_completed' => $dealData->interview_completed,
                                     ];
                                 }
                             }
@@ -186,7 +187,7 @@ class SyncStageHistory extends Command
                             DealStageSnapshot::upsert(
                                 $newBatch,
                                 ['deal_id', 'changed_at', 'stage_id'], // уникальные поля
-                                ['synced_at', 'stage_name', 'deal_title', 'source_description', 'assigned_by_id', 'assigned_by_name', 'category_id', 'source_id', 'city', 'vacancy_title', 'candidate_name', 'customer_name'] // поля для обновления
+                                ['synced_at', 'stage_name', 'deal_title', 'source_description', 'assigned_by_id', 'assigned_by_name', 'category_id', 'source_id', 'city', 'vacancy_title', 'candidate_name', 'customer_name', 'interview_completed'] // поля для обновления
                             );
                             $totalProcessed += count($newBatch);
                             $this->info("Processed batch: {$totalProcessed} records (пропущено дубликатов: " . (count($batch) - count($newBatch)) . ")");
