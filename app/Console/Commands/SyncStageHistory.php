@@ -164,6 +164,7 @@ class SyncStageHistory extends Command
                                         'deal_title' => $dealData->deal_title,
                                         'source_description' => $dealData->source_description,
                                         'assigned_by_id' => $dealData->assigned_by_id,
+                                        'assigned_by_name' => $dealData->assigned_by_name,
                                         'category_id' => $dealData->category_id,
                                         'source_id' => $dealData->source_id,
                                         'city' => $dealData->city,
