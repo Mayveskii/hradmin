@@ -79,6 +79,13 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 ->pluck('stage_id')
                 ->toArray();
             
+            // Проверяем есть ли interview_result в любой записи за эту неделю
+            $interviewResultThisWeek = DealStageSnapshot::where('deal_id', $deal->deal_id)
+                ->whereBetween('changed_at', [$start, $end])
+                ->whereNotNull('interview_result')
+                ->where('interview_result', '!=', '')
+                ->exists();
+            
             // Объединяем: стадия на начало недели + все переходы за неделю
             $stages = $stageAtWeekStart ? array_merge([$stageAtWeekStart], $stagesInWeek) : $stagesInWeek;
             $stages = array_unique($stages);
@@ -110,7 +117,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             }
             
             // ПРОПУСКАЕМ новые отклики, которые не просмотрены и не двигались по воронке
-            if (!$isReallyViewed && empty($deal->interview_result) && count($stagesInWeek) === 1 && in_array('C1:NEW', $stagesInWeek)) {
+            if (!$isReallyViewed && !$interviewResultThisWeek && count($stagesInWeek) === 1 && in_array('C1:NEW', $stagesInWeek)) {
                 continue;
             }
             
@@ -127,7 +134,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'interview_completed' => $deal->interview_completed ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stagesInWeek) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stagesInWeek) ? '✓' : '',
-                'client_interview' => !empty($deal->interview_result) ? '✓' : '',
+                'client_interview' => $interviewResultThisWeek ? '✓' : '',
                 'offer_made' => in_array('C1:6', $stagesInWeek) ? '✓' : '',
                 'hired' => in_array('C1:WON', $stagesInWeek) ? '✓' : '',
                 'rejected_immediate' => in_array('C1:UC_549LAB', $stagesInWeek) ? '✓' : '',

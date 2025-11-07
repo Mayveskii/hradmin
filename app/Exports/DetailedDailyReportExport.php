@@ -92,6 +92,13 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 ->pluck('stage_id')
                 ->toArray();
             
+            // Проверяем есть ли interview_result в любой записи за этот день
+            $interviewResultToday = DealStageSnapshot::where('deal_id', $deal->deal_id)
+                ->whereDate('changed_at', $this->date)
+                ->whereNotNull('interview_result')
+                ->where('interview_result', '!=', '')
+                ->exists();
+            
             // Объединяем: стадия на начало дня + все переходы за день
             $stages = $stageAtDayStart ? array_merge([$stageAtDayStart], $stagesInDay) : $stagesInDay;
             $stages = array_unique($stages);
@@ -123,7 +130,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             }
             
             // ПРОПУСКАЕМ новые отклики, которые не просмотрены и не двигались по воронке
-            if (!$isReallyViewed && empty($deal->interview_result) && count($stagesInDay) === 1 && in_array('C1:NEW', $stagesInDay)) {
+            if (!$isReallyViewed && !$interviewResultToday && count($stagesInDay) === 1 && in_array('C1:NEW', $stagesInDay)) {
                 continue;
             }
             
@@ -139,7 +146,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'interview_completed' => $deal->interview_completed ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stagesInDay) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stagesInDay) ? '✓' : '',
-                'client_interview' => !empty($deal->interview_result) ? '✓' : '',
+                'client_interview' => $interviewResultToday ? '✓' : '',
                 'offer_made' => in_array('C1:6', $stagesInDay) ? '✓' : '',
                 'hired' => in_array('C1:WON', $stagesInDay) ? '✓' : '',
                 'rejected_after_response' => in_array('C1:LOSE', $stagesInDay) ? '✓' : '',

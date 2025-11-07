@@ -171,7 +171,6 @@ class SyncStageHistory extends Command
                                         'vacancy_title' => $dealData->vacancy_title,
                                         'candidate_name' => $dealData->candidate_name,
                                         'customer_name' => $dealData->customer_name,
-                                        'interview_result' => $dealData->interview_result,
                                     ];
                                 }
                             }
