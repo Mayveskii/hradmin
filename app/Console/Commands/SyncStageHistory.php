@@ -407,7 +407,6 @@ class SyncStageHistory extends Command
                                 'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
                                 'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? null,
                                 'interview_completed' => isset($deal['UF_CRM_1760529061059']) && $deal['UF_CRM_1760529061059'] === '1',
-                                'interview_result' => $interviewResult,
                                 'candidate_name' => $vacancyData['candidate_name'] ?? null,
                                 'candidate_age' => $vacancyData['candidate_age'] ?? null,
                                 'candidate_profession' => $vacancyData['candidate_profession'] ?? null,
