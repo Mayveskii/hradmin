@@ -100,10 +100,10 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             // Если сделка помечена как отказ в CRM, не считаем её отобранной
             $isSelected = !$isRefusal && (in_array('C1:NEW', $stages) && !empty(array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15'])));
             
-            // Проверяем реально ли просмотрен - только если был переход из NEW в другую стадию
+            // Проверяем реально ли просмотрен - только если был переход из NEW в другую стадию (включая отказы)
             $isReallyViewed = false;
             if (in_array('C1:NEW', $stages)) {
-                $progressStages = array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15']);
+                $progressStages = array_diff($stages, ['C1:NEW']);
                 if (!empty($progressStages)) {
                     $isReallyViewed = true;
                 }
