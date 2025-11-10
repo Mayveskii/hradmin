@@ -63,10 +63,8 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
 
-        // Подгружаем историю стадий за неделю, чтобы учесть свежие переходы
-        $this->refreshStageHistoryFromBitrix($dealIds, $start, $end);
-
-        $bitrixDeals = $this->refreshDealsFromBitrix($dealIds);
+        // Рely only on локальный снапшот, чтобы не упираться в таймауты Bitrix при недельной выгрузке
+        $bitrixDeals = [];
 
         foreach ($deals as $deal) {
             $this->applyBitrixData($deal, $bitrixDeals[$deal->deal_id] ?? null, $start, $end);
