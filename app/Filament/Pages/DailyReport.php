@@ -280,15 +280,43 @@ class DailyReport extends Page
             $wrapped->where('t.next_vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
         }
 
-        $selectedCount = $wrapped->distinct('t.deal_id')->count('t.deal_id');
+        $selectedDealIds = $wrapped->distinct('t.deal_id')->pluck('t.deal_id')->toArray();
+        $selectedCount = count($selectedDealIds);
 
-        if ($selectedCount > 0) {
+        // Fallback: если HR провёл интервью, но сделка не прошла стадию "отобрано", все равно засчитываем
+        $fallbackQuery = DealStageSnapshot::whereDate('changed_at', $date)
+            ->where('interview_completed', true);
+
+        if (!empty($selectedDealIds)) {
+            $fallbackQuery->whereNotIn('deal_id', $selectedDealIds);
+        }
+
+        if (!empty($responsibleId)) {
+            $fallbackQuery->where('assigned_by_id', $responsibleId);
+        }
+        if (!empty($categoryId)) {
+            if ($categoryId === 'new') {
+                $fallbackQuery->whereNull('category_id');
+            } else {
+                $fallbackQuery->where('category_id', $categoryId);
+            }
+        }
+        if (!empty($this->vacancyFilter)) {
+            $fallbackQuery->where('vacancy_title', 'LIKE', '%' . $this->vacancyFilter . '%');
+        }
+
+        $fallbackDealIds = $fallbackQuery->distinct('deal_id')->pluck('deal_id')->toArray();
+
+        $finalDealIds = array_unique(array_merge($selectedDealIds, $fallbackDealIds));
+        $finalSelectedCount = count($finalDealIds);
+
+        if ($finalSelectedCount > 0) {
             array_unshift($rows, [
                 'report_date' => $date,
                 'unified_stage' => 'SELECTED',
                 'stage_label' => '✓ Отобрано',
                 'category_id' => null,
-                'cnt' => $selectedCount,
+                'cnt' => $finalSelectedCount,
                 'row_key' => $date . '|SELECTED',
             ]);
         }
