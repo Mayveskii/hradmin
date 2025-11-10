@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Models\DealStageSnapshot;
+use App\Services\Bitrix24Client;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
@@ -71,8 +72,12 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
+        
+        // Перед выгрузкой тянем свежие данные из Bitrix24 и обновляем локальный снапшот
+        $bitrixDeals = $this->refreshDealsFromBitrix($dealIds);
             
         foreach ($deals as $deal) {
+            $this->applyBitrixData($deal, $bitrixDeals[$deal->deal_id] ?? null);
             // Используем уже полученную последнюю стадию из основного запроса
             $stageId = $deal->stage_id;
             
@@ -158,6 +163,90 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         }
         
         return $collection;
+    }
+
+    /**
+     * Обновляем локальные данные сделки свежими значениями из Bitrix24.
+     */
+    private function applyBitrixData(object $deal, ?array $bitrixData): void
+    {
+        if (!$bitrixData) {
+            return;
+        }
+
+        $interviewCompleted = $this->normalizeBoolean($bitrixData['UF_CRM_1760529061059'] ?? null);
+        $ufSelected = $bitrixData['UF_CRM_1758696624647'] ?? null;
+
+        $deal->interview_completed = $interviewCompleted;
+        $deal->uf_crm_selected = $ufSelected;
+
+        DealStageSnapshot::where('deal_id', $deal->deal_id)
+            ->whereDate('changed_at', $this->date)
+            ->update([
+                'interview_completed' => $interviewCompleted,
+                'uf_crm_selected' => $ufSelected,
+            ]);
+    }
+
+    /**
+     * Достаём свежие данные по списку сделок из Bitrix24.
+     */
+    private function refreshDealsFromBitrix(array $dealIds): array
+    {
+        if (empty($dealIds)) {
+            return [];
+        }
+
+        $client = app(Bitrix24Client::class);
+        $result = [];
+
+        foreach (array_chunk($dealIds, 50) as $chunk) {
+            $response = $client->get('crm.deal.list', [
+                'filter' => ['ID' => $chunk],
+                'select' => [
+                    'ID',
+                    'STAGE_ID',
+                    'UF_CRM_1758696624647',
+                    'UF_CRM_1760529061059',
+                    'DATE_MODIFY',
+                ],
+            ]);
+
+            $items = $response['result']['items'] ?? ($response['result'] ?? []);
+
+            if (!is_array($items)) {
+                continue;
+            }
+
+            foreach ($items as $item) {
+                $dealId = isset($item['ID']) ? (int) $item['ID'] : 0;
+                if ($dealId === 0) {
+                    continue;
+                }
+
+                $result[$dealId] = $item;
+            }
+        }
+
+        return $result;
+    }
+
+    private function normalizeBoolean($value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_numeric($value)) {
+            return (int) $value === 1;
+        }
+
+        if (is_string($value)) {
+            $normalized = trim(mb_strtolower($value));
+            return in_array($normalized, ['1', 'y', 'yes', 'да', 'true'], true);
+        }
+
+        return false;
     }
 
     public function headings(): array
