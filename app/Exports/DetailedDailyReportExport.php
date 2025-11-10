@@ -201,7 +201,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         $result = [];
 
         foreach (array_chunk($dealIds, 50) as $chunk) {
-            $response = $client->get('crm.deal.list', [
+            $response = $client->get('crm.deal.list.json', [
                 'filter' => ['ID' => $chunk],
                 'select' => [
                     'ID',
