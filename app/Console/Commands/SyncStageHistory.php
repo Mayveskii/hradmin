@@ -371,6 +371,9 @@ class SyncStageHistory extends Command
                             // Игнорируем ошибки при получении задач
                         }
                         
+                        $interviewCompletedRaw = $deal['UF_CRM_1760529061059'] ?? null;
+                        $interviewCompleted = $this->normalizeInterviewCompletedFlag($interviewCompletedRaw);
+
                         // Если есть результат и дата - создаем запись за эту дату
                         if ($interviewResult && $resultDate) {
                             $resultDateTime = \Carbon\Carbon::parse($resultDate);
@@ -391,6 +394,7 @@ class SyncStageHistory extends Command
                                     $newRecord->changed_at = $resultDateTime;
                                     $newRecord->synced_at = now();
                                     $newRecord->interview_result = $interviewResult;
+                                    $newRecord->interview_completed = true;
                                     // stage_id копируем, но в отчете не учитываем если есть interview_result
                                     $newRecord->save();
                                 }
@@ -407,7 +411,7 @@ class SyncStageHistory extends Command
                                 'city' => $deal['UF_CRM_VAC_CITY'] ?? null,
                                 'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
                                 'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? null,
-                                'interview_completed' => isset($deal['UF_CRM_1760529061059']) && $deal['UF_CRM_1760529061059'] === '1',
+                                'interview_completed' => $interviewCompleted || (bool) $interviewResult,
                                 'candidate_name' => $vacancyData['candidate_name'] ?? null,
                                 'candidate_age' => $vacancyData['candidate_age'] ?? null,
                                 'candidate_profession' => $vacancyData['candidate_profession'] ?? null,
@@ -519,6 +523,24 @@ class SyncStageHistory extends Command
             
                 $this->handleRateLimit(); // Динамический rate limiting
         }
+    }
+
+    private function normalizeInterviewCompletedFlag($value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_numeric($value)) {
+            return (int) $value === 1;
+        }
+
+        if (is_string($value)) {
+            $normalized = trim(mb_strtolower($value));
+            return in_array($normalized, ['1', 'y', 'yes', 'да', 'true'], true);
+        }
+
+        return false;
     }
     
     private function handleRateLimit(): void
