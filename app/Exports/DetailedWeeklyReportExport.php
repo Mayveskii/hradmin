@@ -138,7 +138,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'interview_completed' => ($deal->interview_completed || $interviewResultThisWeek) ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stagesInWeek) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stagesInWeek) ? '✓' : '',
-                'client_interview' => $interviewResultThisWeek ? '✓' : '',
+                'client_interview' => ($interviewResultThisWeek || in_array('C1:5', $stagesInWeek)) ? '✓' : '',
                 'offer_made' => in_array('C1:6', $stagesInWeek) ? '✓' : '',
                 'hired' => in_array('C1:WON', $stagesInWeek) ? '✓' : '',
                 'rejected_immediate' => in_array('C1:UC_549LAB', $stagesInWeek) ? '✓' : '',

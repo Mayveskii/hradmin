@@ -151,7 +151,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'interview_completed' => ($deal->interview_completed || $interviewResultToday) ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stagesInDay) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stagesInDay) ? '✓' : '',
-                'client_interview' => $interviewResultToday ? '✓' : '',
+                'client_interview' => ($interviewResultToday || in_array('C1:5', $stagesInDay)) ? '✓' : '',
                 'offer_made' => in_array('C1:6', $stagesInDay) ? '✓' : '',
                 'hired' => in_array('C1:WON', $stagesInDay) ? '✓' : '',
                 'rejected_after_response' => in_array('C1:LOSE', $stagesInDay) ? '✓' : '',
