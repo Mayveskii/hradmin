@@ -276,12 +276,16 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
 
         $deal->interview_completed = $interviewCompleted;
         $deal->uf_crm_selected = $ufSelected;
+        $deal->assigned_by_id = $bitrixData['ASSIGNED_BY_ID'] ?? $deal->assigned_by_id;
+        $deal->assigned_by_name = $this->composeUserName($bitrixData) ?? $deal->assigned_by_name;
 
         DealStageSnapshot::where('deal_id', $deal->deal_id)
             ->whereDate('changed_at', $this->date)
             ->update([
                 'interview_completed' => $interviewCompleted,
                 'uf_crm_selected' => $ufSelected,
+                'assigned_by_id' => $deal->assigned_by_id,
+                'assigned_by_name' => $deal->assigned_by_name,
             ]);
     }
 
@@ -306,6 +310,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     'UF_CRM_1758696624647',
                     'UF_CRM_1760529061059',
                     'DATE_MODIFY',
+                    'ASSIGNED_BY_ID',
+                    'ASSIGNED_BY_NAME',
+                    'ASSIGNED_BY_LAST_NAME',
+                    'ASSIGNED_BY_SECOND_NAME',
                 ],
             ]);
 
@@ -344,6 +352,20 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         }
 
         return false;
+    }
+
+    private function composeUserName(array $bitrixData): ?string
+    {
+        $parts = array_filter([
+            $bitrixData['ASSIGNED_BY_NAME'] ?? null,
+            $bitrixData['ASSIGNED_BY_LAST_NAME'] ?? null,
+        ]);
+
+        if (empty($parts)) {
+            return null;
+        }
+
+        return trim(implode(' ', $parts));
     }
 
     public function headings(): array
