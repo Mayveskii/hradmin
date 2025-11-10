@@ -4,6 +4,8 @@ namespace App\Exports;
 
 use App\Models\DealStageSnapshot;
 use App\Services\Bitrix24Client;
+use App\Services\StageSyncService;
+use Carbon\Carbon;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
@@ -72,6 +74,11 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
+
+        // Сначала подтягиваем историю стадий из Bitrix24, чтобы учесть свежие переходы
+        $dayStart = Carbon::parse($this->date)->startOfDay();
+        $dayEnd = (clone $dayStart)->endOfDay();
+        $this->refreshStageHistoryFromBitrix($dealIds, $dayStart, $dayEnd);
         
         // Перед выгрузкой тянем свежие данные из Bitrix24 и обновляем локальный снапшот
         $bitrixDeals = $this->refreshDealsFromBitrix($dealIds);
@@ -163,6 +170,96 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         }
         
         return $collection;
+    }
+
+    /**
+     * Подтягиваем из Bitrix24 историю стадий сделок за указанный период и обновляем локальную БД.
+     */
+    private function refreshStageHistoryFromBitrix(array $dealIds, Carbon $periodStart, Carbon $periodEnd): void
+    {
+        if (empty($dealIds)) {
+            return;
+        }
+
+        $client = app(Bitrix24Client::class);
+        $stageSync = app(StageSyncService::class);
+
+        foreach ($dealIds as $dealId) {
+            foreach ($client->listAllStageHistory(['OWNER_ID' => $dealId]) as $page) {
+                if (isset($page['error'])) {
+                    break;
+                }
+
+                $items = $page['result']['items'] ?? ($page['result'] ?? []);
+                if (!is_array($items) || empty($items)) {
+                    continue;
+                }
+
+                foreach ($items as $item) {
+                    $timestampRaw = $item['__ts'] ?? $item['CREATED_TIME'] ?? $item['CREATED_DATE'] ?? $item['MODIFY_TIME'] ?? null;
+                    if (!$timestampRaw) {
+                        continue;
+                    }
+
+                    $changedAt = Carbon::parse($timestampRaw);
+                    if ($changedAt->lt($periodStart) || $changedAt->gt($periodEnd)) {
+                        continue;
+                    }
+
+                    $stageId = $item['__stage_id'] ?? $item['STAGE_ID'] ?? $item['STATUS_ID'] ?? null;
+                    if (!$stageId) {
+                        continue;
+                    }
+
+                    $stageName = $stageSync->getStageName($stageId) ?? $stageId;
+                    $payload = array_merge([
+                        'stage_id' => $stageId,
+                        'stage_name' => $stageName,
+                        'synced_at' => now(),
+                    ], $this->getSnapshotBaseData($dealId));
+
+                        DealStageSnapshot::updateOrCreate(
+                        [
+                            'deal_id' => $dealId,
+                            'changed_at' => $changedAt,
+                        ],
+                        $payload
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * Возвращает базовые данные последнего снимка сделки, чтобы не терять контекст при вставке новых стадий.
+     */
+    private function getSnapshotBaseData(int $dealId): array
+    {
+        $latest = DealStageSnapshot::where('deal_id', $dealId)
+            ->orderBy('changed_at', 'desc')
+            ->first();
+
+        if (!$latest) {
+            return [];
+        }
+
+        return [
+            'deal_title' => $latest->deal_title,
+            'assigned_by_id' => $latest->assigned_by_id,
+            'assigned_by_name' => $latest->assigned_by_name,
+            'category_id' => $latest->category_id,
+            'source_id' => $latest->source_id,
+            'source_description' => $latest->source_description,
+            'city' => $latest->city,
+            'vacancy_title' => $latest->vacancy_title,
+            'candidate_name' => $latest->candidate_name,
+            'customer_name' => $latest->customer_name,
+            'deal_phone' => $latest->deal_phone,
+            'deal_email' => $latest->deal_email,
+            'uf_crm_selected' => $latest->uf_crm_selected,
+            'interview_completed' => $latest->interview_completed,
+            'interview_result' => $latest->interview_result,
+        ];
     }
 
     /**
