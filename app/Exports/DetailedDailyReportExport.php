@@ -277,25 +277,33 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
 
         $deal->interview_completed = $interviewCompleted;
         $deal->uf_crm_selected = $ufSelected;
-        $deal->assigned_by_id = $bitrixData['ASSIGNED_BY_ID'] ?? $deal->assigned_by_id;
-        $deal->assigned_by_name = $this->composeUserName($bitrixData) ?? $deal->assigned_by_name;
 
-        if (empty($deal->assigned_by_name) && !empty($bitrixData['UF_CRM_1731319113'])) {
+        $assignedId = $bitrixData['ASSIGNED_BY_ID'] ?? $deal->assigned_by_id;
+        $assignedName = $this->composeUserName($bitrixData);
+
+        if (empty($assignedName) && !empty($assignedId)) {
+            $assignedName = $this->resolveUserName((string) $assignedId);
+        }
+
+        if (empty($assignedName) && !empty($bitrixData['UF_CRM_1731319113'])) {
             $fallbackId = (string) $bitrixData['UF_CRM_1731319113'];
             $fallbackName = $this->resolveUserName($fallbackId);
             if ($fallbackName) {
-                $deal->assigned_by_id = $fallbackId;
-                $deal->assigned_by_name = $fallbackName;
+                $assignedId = $fallbackId;
+                $assignedName = $fallbackName;
             }
         }
+
+        $deal->assigned_by_id = $assignedId;
+        $deal->assigned_by_name = $assignedName;
 
         DealStageSnapshot::where('deal_id', $deal->deal_id)
             ->whereDate('changed_at', $this->date)
             ->update([
                 'interview_completed' => $interviewCompleted,
                 'uf_crm_selected' => $ufSelected,
-                'assigned_by_id' => $deal->assigned_by_id,
-                'assigned_by_name' => $deal->assigned_by_name,
+                'assigned_by_id' => $assignedId,
+                'assigned_by_name' => $assignedName,
             ]);
     }
 
@@ -345,24 +353,6 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         }
 
         return $result;
-    }
-
-    private function normalizeBoolean($value): bool
-    {
-        if (is_bool($value)) {
-            return $value;
-        }
-
-        if (is_numeric($value)) {
-            return (int) $value === 1;
-        }
-
-        if (is_string($value)) {
-            $normalized = trim(mb_strtolower($value));
-            return in_array($normalized, ['1', 'y', 'yes', 'да', 'true'], true);
-        }
-
-        return false;
     }
 
     private function composeUserName(array $bitrixData): ?string

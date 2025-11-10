@@ -170,16 +170,33 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
 
         $deal->interview_completed = $interviewCompleted;
         $deal->uf_crm_selected = $ufSelected;
-        $deal->assigned_by_id = $bitrixData['ASSIGNED_BY_ID'] ?? $deal->assigned_by_id;
-        $deal->assigned_by_name = $this->composeUserName($bitrixData) ?? $deal->assigned_by_name;
+
+        $assignedId = $bitrixData['ASSIGNED_BY_ID'] ?? $deal->assigned_by_id;
+        $assignedName = $this->composeUserName($bitrixData);
+
+        if (empty($assignedName) && !empty($assignedId)) {
+            $assignedName = $this->resolveUserName((string) $assignedId);
+        }
+
+        if (empty($assignedName) && !empty($bitrixData['UF_CRM_1731319113'])) {
+            $fallbackId = (string) $bitrixData['UF_CRM_1731319113'];
+            $fallbackName = $this->resolveUserName($fallbackId);
+            if ($fallbackName) {
+                $assignedId = $fallbackId;
+                $assignedName = $fallbackName;
+            }
+        }
+
+        $deal->assigned_by_id = $assignedId;
+        $deal->assigned_by_name = $assignedName;
 
         DealStageSnapshot::where('deal_id', $deal->deal_id)
             ->whereBetween('changed_at', [$start, $end])
             ->update([
                 'interview_completed' => $interviewCompleted,
                 'uf_crm_selected' => $ufSelected,
-                'assigned_by_id' => $deal->assigned_by_id,
-                'assigned_by_name' => $deal->assigned_by_name,
+                'assigned_by_id' => $assignedId,
+                'assigned_by_name' => $assignedName,
             ]);
     }
 
@@ -205,6 +222,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                     'ASSIGNED_BY_NAME',
                     'ASSIGNED_BY_LAST_NAME',
                     'ASSIGNED_BY_SECOND_NAME',
+                    'UF_CRM_1731319113',
                 ],
             ]);
 
@@ -333,6 +351,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
     {
         $parts = array_filter([
             $bitrixData['ASSIGNED_BY_NAME'] ?? null,
+            $bitrixData['ASSIGNED_BY_SECOND_NAME'] ?? null,
             $bitrixData['ASSIGNED_BY_LAST_NAME'] ?? null,
         ]);
 
@@ -341,6 +360,43 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
         }
 
         return trim(implode(' ', $parts));
+    }
+
+    private function resolveUserName(string $userId): ?string
+    {
+        if ($userId === '') {
+            return null;
+        }
+
+        if (isset($this->userNameCache[$userId])) {
+            return $this->userNameCache[$userId];
+        }
+
+        $client = app(Bitrix24Client::class);
+        $response = $client->get('user.get', ['ID' => $userId]);
+        $users = $response['result']['users'] ?? ($response['result'] ?? []);
+
+        if (is_array($users)) {
+            $user = $users;
+            if (isset($users[0])) {
+                $user = $users[0];
+            }
+        } else {
+            $user = null;
+        }
+
+        if (!is_array($user)) {
+            return $this->userNameCache[$userId] = null;
+        }
+
+        $parts = array_filter([
+            $user['NAME'] ?? null,
+            $user['SECOND_NAME'] ?? null,
+            $user['LAST_NAME'] ?? null,
+        ]);
+
+        $name = empty($parts) ? null : trim(implode(' ', $parts));
+        return $this->userNameCache[$userId] = $name;
     }
 
     public function headings(): array
