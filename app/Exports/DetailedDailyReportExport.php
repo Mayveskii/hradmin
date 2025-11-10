@@ -407,6 +407,24 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         return $this->userNameCache[$userId] = $name;
     }
 
+    private function normalizeBoolean($value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_numeric($value)) {
+            return (int) $value === 1;
+        }
+
+        if (is_string($value)) {
+            $normalized = trim(mb_strtolower($value));
+            return in_array($normalized, ['1', 'y', 'yes', 'да', 'true'], true);
+        }
+
+        return false;
+    }
+
     public function headings(): array
     {
         return [
