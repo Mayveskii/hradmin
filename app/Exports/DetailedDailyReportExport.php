@@ -80,6 +80,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         $dayStart = Carbon::parse($this->date)->startOfDay();
         $dayEnd = (clone $dayStart)->endOfDay();
         $this->refreshStageHistoryFromBitrix($dealIds, $dayStart, $dayEnd);
+        $this->refreshInterviewResultsFromBitrix($dealIds, $dayStart, $dayEnd);
         
         // Перед выгрузкой тянем свежие данные из Bitrix24 и обновляем локальный снапшот
         $bitrixDeals = $this->refreshDealsFromBitrix($dealIds);
@@ -246,6 +247,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
 
         return [
             'deal_title' => $latest->deal_title,
+            'stage_id' => $latest->stage_id,
+            'stage_name' => $latest->stage_name,
             'assigned_by_id' => $latest->assigned_by_id,
             'assigned_by_name' => $latest->assigned_by_name,
             'category_id' => $latest->category_id,
@@ -423,6 +426,82 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         }
 
         return false;
+    }
+
+    private function refreshInterviewResultsFromBitrix(array $dealIds, Carbon $periodStart, Carbon $periodEnd): void
+    {
+        if (empty($dealIds)) {
+            return;
+        }
+
+        $client = app(Bitrix24Client::class);
+
+        foreach ($dealIds as $dealId) {
+            try {
+                $tasksResponse = $client->get('tasks.task.list', [
+                    'filter' => ['UF_CRM_TASK' => 'D_' . $dealId],
+                    'select' => ['ID'],
+                ]);
+            } catch (\Throwable $e) {
+                continue;
+            }
+
+            $tasks = $tasksResponse['result']['tasks'] ?? ($tasksResponse['result'] ?? []);
+            if (!is_array($tasks) || empty($tasks)) {
+                continue;
+            }
+
+            foreach ($tasks as $task) {
+                $taskId = $task['id'] ?? $task['ID'] ?? null;
+                if (!$taskId) {
+                    continue;
+                }
+
+                try {
+                    $resultsResponse = $client->get('tasks.task.result.list', ['taskId' => $taskId]);
+                } catch (\Throwable $e) {
+                    continue;
+                }
+
+                $results = $resultsResponse['result'] ?? [];
+                if (!is_array($results) || empty($results)) {
+                    continue;
+                }
+
+                foreach ($results as $result) {
+                    $text = $result['text'] ?? '';
+                    $createdAt = $result['createdAt'] ?? $result['created_at'] ?? null;
+                    if (!$createdAt) {
+                        continue;
+                    }
+
+                    $resultTime = Carbon::parse($createdAt);
+                    if ($resultTime->lt($periodStart) || $resultTime->gt($periodEnd)) {
+                        continue;
+                    }
+
+                    $baseData = $this->getSnapshotBaseData($dealId);
+                    if (empty($baseData)) {
+                        continue;
+                    }
+
+                    $payload = array_merge($baseData, [
+                        'interview_result' => $text !== '' ? $text : 'Результат собеседования с заказчиком',
+                        'interview_completed' => true,
+                        'synced_at' => now(),
+                    ]);
+
+                    DealStageSnapshot::updateOrCreate(
+                        [
+                            'deal_id' => $dealId,
+                            'changed_at' => $resultTime,
+                            'stage_id' => $payload['stage_id'] ?? ($baseData['stage_id'] ?? 'C1:NEW'),
+                        ],
+                        $payload
+                    );
+                }
+            }
+        }
     }
 
     public function headings(): array
