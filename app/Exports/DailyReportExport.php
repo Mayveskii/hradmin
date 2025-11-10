@@ -2,59 +2,128 @@
 
 namespace App\Exports;
 
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
+use Maatwebsite\Excel\Concerns\WithEvents;
+use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
-use Illuminate\Support\Collection;
 
-class DailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths
+class DailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithEvents
 {
-    protected array $data;
     protected string $date;
+    protected ?string $responsibleId;
+    protected ?string $categoryId;
+    protected ?string $vacancyFilter;
 
-    public function __construct(array $data, string $date)
+    private array $metrics = [
+        'viewed' => 'Просмотрено',
+        'not_reached' => 'Не дозвонились',
+        'selected' => 'Отобрано',
+        'interview_completed' => 'Интервью проведено',
+        'passed_to_client' => 'Передано на рассмотрение',
+        'interview_scheduled' => 'Собеседование запланировано',
+        'client_interview' => 'Собеседование у заказчика',
+        'offer_made' => 'Предложение о работе',
+        'hired' => 'Трудоустроено',
+        'rejected_after_response' => 'Отказ после отклика',
+        'rejected_after_interview' => 'Отказ после интервью',
+        'rejected_no_contact' => 'Отказ/Не выходит на связь',
+        'rejected_by_candidate' => 'Отказ кандидата',
+        'cold_search' => 'Холодный поиск',
+    ];
+
+    private array $excludedResponsibles = ['мурашев', 'маевский'];
+
+    public function __construct(string $date, ?string $responsibleId = null, ?string $categoryId = null, ?string $vacancyFilter = null)
     {
-        $this->data = $data;
         $this->date = $date;
+        $this->responsibleId = $responsibleId;
+        $this->categoryId = $categoryId;
+        $this->vacancyFilter = $vacancyFilter;
     }
 
     public function collection()
     {
-        $collection = collect();
-        
-        // Фильтруем только строки данных, исключая служебные ключи
-        $dataRows = array_filter($this->data, function($row) {
-            return is_array($row) && isset($row['cnt']) && isset($row['stage_label']);
+        $detailExport = new DetailedDailyReportExport($this->date, $this->responsibleId, $this->categoryId, $this->vacancyFilter);
+        $detailRows = $detailExport->collection();
+
+        if (!$detailRows instanceof Collection) {
+            $detailRows = collect($detailRows);
+        }
+
+        if ($detailRows->isEmpty()) {
+            return collect();
+        }
+
+        $summaryRows = collect();
+
+        $groupedByHr = $detailRows->groupBy(function ($row) {
+            $responsible = $row['responsible'] ?? '';
+            return $responsible === '' ? 'Без ответственного' : $responsible;
         });
-        
-        if (empty($dataRows)) {
-            return $collection;
+
+        foreach ($groupedByHr as $hrName => $rows) {
+            if ($hrName !== 'Без ответственного') {
+                $normalized = mb_strtolower($hrName);
+                if (Str::contains($normalized, $this->excludedResponsibles)) {
+                    continue;
+                }
+            }
+
+            $metricsTotals = array_fill_keys(array_keys($this->metrics), 0);
+            $hrDealTotal = 0;
+
+            $byVacancy = $rows->groupBy(function ($row) {
+                $vacancy = $row['vacancy_title'] ?? '';
+                return $vacancy === '' ? 'Без названия' : $vacancy;
+            });
+
+            foreach ($byVacancy as $vacancy => $vacancyRows) {
+                $dealCount = $vacancyRows->count();
+                $counts = [];
+
+                foreach (array_keys($this->metrics) as $metricKey) {
+                    $count = $vacancyRows->where($metricKey, '✓')->count();
+                    $counts[$metricKey] = $count;
+                    $metricsTotals[$metricKey] += $count;
+                }
+
+                $hrDealTotal += $dealCount;
+
+                $summaryRows->push(array_merge([
+                    'responsible' => $hrName,
+                    'vacancy' => $vacancy,
+                    'total' => $dealCount,
+                ], $counts));
+            }
+
+            $summaryRows->push(array_merge([
+                'responsible' => $hrName,
+                'vacancy' => 'Итого',
+                'total' => $hrDealTotal,
+            ], $metricsTotals));
         }
-        
-        $totalCount = array_sum(array_column($dataRows, 'cnt'));
-        
-        // Обрабатываем только реальные строки данных
-        foreach ($dataRows as $row) {
-            $percentage = $totalCount > 0 ? round(($row['cnt'] / $totalCount) * 100, 1) : 0;
-            $collection->push([
-                'stage' => $row['stage_label'],
-                'count' => $row['cnt'],
-                'percentage' => $percentage . '%',
-            ]);
-        }
-        
-        return $collection;
+
+        return $summaryRows;
     }
 
     public function headings(): array
     {
-        return [
-            'Этап воронки',
-            'Количество',
-            'Процент от общего',
+        $headings = [
+            'HR',
+            'Вакансия',
+            'Количество сделок',
         ];
+
+        foreach ($this->metrics as $label) {
+            $headings[] = $label;
+        }
+
+        return $headings;
     }
 
     public function styles(Worksheet $sheet)
@@ -66,11 +135,71 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
 
     public function columnWidths(): array
     {
+        $widths = [
+            'A' => 28,
+            'B' => 40,
+            'C' => 18,
+        ];
+
+        $column = 'D';
+        foreach ($this->metrics as $label) {
+            $widths[$column] = 18;
+            $column++;
+        }
+
+        return $widths;
+    }
+
+    public function registerEvents(): array
+    {
         return [
-            'A' => 30,
-            'B' => 15,
-            'C' => 20,
+            AfterSheet::class => function (AfterSheet $event) {
+                $sheet = $event->sheet->getDelegate();
+                $highestRow = $sheet->getHighestRow();
+                $highestColumn = $sheet->getHighestColumn();
+
+                $sheet->getStyle("A1:{$highestColumn}1")->applyFromArray([
+                    'font' => ['bold' => true, 'size' => 11],
+                    'alignment' => [
+                        'horizontal' => \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER,
+                        'vertical' => \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER
+                    ],
+                    'fill' => [
+                        'fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
+                        'startColor' => ['argb' => 'FFE9ECEF']
+                    ],
+                    'borders' => [
+                        'allBorders' => [
+                            'borderStyle' => \PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN,
+                            'color' => ['argb' => 'FFD3D3D3']
+                        ]
+                    ],
+                ]);
+
+                $sheet->setAutoFilter("A1:{$highestColumn}1");
+                $sheet->freezePane('A2');
+
+                $sheet->getStyle("A1:{$highestColumn}{$highestRow}")->applyFromArray([
+                    'borders' => [
+                        'allBorders' => [
+                            'borderStyle' => \PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN,
+                            'color' => ['argb' => 'FFD3D3D3']
+                        ]
+                    ],
+                    'alignment' => [
+                        'vertical' => \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER
+                    ],
+                ]);
+
+                for ($row = 2; $row <= $highestRow; $row++) {
+                    $vacancyValue = $sheet->getCell("B{$row}")->getValue();
+                    if ($vacancyValue === 'Итого') {
+                        $sheet->getStyle("A{$row}:{$highestColumn}{$row}")->getFont()->setBold(true);
+                        $sheet->getStyle("A{$row}:{$highestColumn}{$row}")->getFill()->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID);
+                        $sheet->getStyle("A{$row}:{$highestColumn}{$row}")->getFill()->getStartColor()->setARGB('FFFEECC8');
+                    }
+                }
+            },
         ];
     }
-    
 }

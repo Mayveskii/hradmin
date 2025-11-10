@@ -61,12 +61,9 @@ class WeeklyReport extends Page
         
         // Очищаем кеш после синхронизации
         Cache::forget("weekly_report:{$weekStart}:{$this->vacancyFilter}");
-        
-        $data = $this->getRows();
-        
         $filename = 'HR_Report_Weekly_Summary_' . $weekStart . '.xlsx';
         
-        return Excel::download(new WeeklyReportExport($data, $weekStart), $filename);
+        return Excel::download(new WeeklyReportExport($weekStart, $this->vacancyFilter), $filename);
     }
     
     public function exportDetailedExcel()

@@ -65,12 +65,9 @@ class DailyReport extends Page
         
         // Очищаем кеш после синхронизации
             Cache::forget("daily_report:{$date}:{$this->responsibleId}:{$this->categoryId}:{$this->vacancyFilter}");
-        
-        $data = $this->getRows();
-        
         $filename = 'HR_Report_Daily_Summary_' . $date . '.xlsx';
         
-        return Excel::download(new DailyReportExport($data, $date), $filename);
+        return Excel::download(new DailyReportExport($date, $this->responsibleId, $this->categoryId, $this->vacancyFilter), $filename);
     }
     
     public function exportDetailedExcel()
