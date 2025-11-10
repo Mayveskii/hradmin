@@ -20,6 +20,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
 {
     protected string $weekStart;
     protected ?string $vacancyFilter;
+    private array $userNameCache = [];
 
     public function __construct(string $weekStart, ?string $vacancyFilter = null)
     {
