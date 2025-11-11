@@ -76,12 +76,12 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
 
-        // Граница дня: до 18:00
-        $dayStart = Carbon::parse($this->date)->startOfDay();
+        // Граница дня: с 8:00 до 18:00
+        $dayStart = Carbon::parse($this->date)->setTime(8, 0, 0);
         $dayCutoff = Carbon::parse($this->date)->setTime(18, 0, 0);
         
         // Получаем исторические данные из Bitrix24 для всех сделок
-        $historicalData = $this->getHistoricalDataFromBitrix($dealIds, $dayCutoff);
+        $historicalData = $this->getHistoricalDataFromBitrix($dealIds, $dayStart, $dayCutoff);
             
         foreach ($deals as $deal) {
             $dealHistoricalState = $historicalData[$deal->deal_id] ?? null;
@@ -659,7 +659,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     /**
      * Получить историческое состояние сделок на определённую дату из Bitrix24
      */
-    private function getHistoricalDataFromBitrix(array $dealIds, Carbon $cutoff): array
+    private function getHistoricalDataFromBitrix(array $dealIds, Carbon $dayStart, Carbon $dayCutoff): array
     {
         if (empty($dealIds)) {
             return [];
@@ -677,10 +677,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
 
             $stageHistory = $historyResponse['result']['items'] ?? [];
             
-            // Фильтруем только события ДО cutoff
-            $stageHistory = array_filter($stageHistory, function($item) use ($cutoff) {
+            // Фильтруем только события МЕЖДУ dayStart и dayCutoff (8:00 - 18:00)
+            $stageHistory = array_filter($stageHistory, function($item) use ($dayStart, $dayCutoff) {
                 $createdAt = Carbon::parse($item['CREATED_TIME']);
-                return $createdAt->lte($cutoff);
+                return $createdAt->gte($dayStart) && $createdAt->lte($dayCutoff);
             });
             
             // Сортируем по времени
@@ -715,8 +715,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     
                     $resultCreatedAt = Carbon::parse($taskResult['createdAt']);
                     
-                    // Проверяем только результаты ДО cutoff
-                    if ($resultCreatedAt->lte($cutoff)) {
+                    // Проверяем только результаты МЕЖДУ dayStart и dayCutoff (8:00 - 18:00)
+                    if ($resultCreatedAt->gte($dayStart) && $resultCreatedAt->lte($dayCutoff)) {
                         $interviewCompleted = true;
                         $interviewResult = $taskResult['text'] ?? null;
                     }
