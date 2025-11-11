@@ -132,10 +132,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'viewed' => $isReallyViewed ? '✓' : '',
                 'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
                 'selected' => ($isSelected || ($interviewCompletedFromField && !$isRefusal)) ? '✓' : '',
-                'interview_completed' => $interviewCompletedFromField ? '✓' : '',
+                'interview_completed' => $interviewResultToday ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
-                'client_interview' => ($interviewResultToday || in_array('C1:5', $stages)) ? '✓' : '',
+                'client_interview' => ($interviewCompletedFromField || in_array('C1:5', $stages)) ? '✓' : '',
                 'offer_made' => in_array('C1:6', $stages) ? '✓' : '',
                 'hired' => in_array('C1:WON', $stages) ? '✓' : '',
                 'rejected_after_response' => in_array('C1:LOSE', $stages) ? '✓' : '',
@@ -721,17 +721,17 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     continue;
                 }
                 
-                $dayStart = Carbon::parse($this->date)->startOfDay();
-                $dayEnd = Carbon::parse($this->date)->endOfDay();
-                
+            $dayStart = Carbon::parse($this->date)->startOfDay();
+            $dayEnd = Carbon::parse($this->date)->endOfDay();
+            
                 foreach ($result as $item) {
                     $stageId = (string) ($item['__stage_id'] ?? $item['STAGE_ID'] ?? $item['STATUS_ID'] ?? '');
                     $changedAt = $item['__ts'] ?? $item['CREATED_TIME'] ?? $item['CREATED_DATE'] ?? $item['MODIFY_TIME'] ?? null;
-                    
+            
                     if (!$stageId || !$changedAt) {
-                        continue;
-                    }
-                    
+                continue;
+            }
+            
                     $changedAt = Carbon::parse($changedAt);
                     
                     // Фильтруем только события за выбранную дату
@@ -764,32 +764,32 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 $deal = $dealResponse['result'] ?? null;
                 
                 if ($deal) {
-                    $assignedById = $deal['ASSIGNED_BY_ID'] ?? null;
+            $assignedById = $deal['ASSIGNED_BY_ID'] ?? null;
                     $assignedByName = $this->resolveUserName((string) $assignedById);
-                    
-                    $contactId = $deal['CONTACT_ID'] ?? null;
-                    $customerName = '';
+            
+            $contactId = $deal['CONTACT_ID'] ?? null;
+            $customerName = '';
                     $dealPhone = '';
                     
-                    if ($contactId) {
-                        $contactResponse = $client->get('crm.contact.get', ['ID' => $contactId]);
-                        $contact = $contactResponse['result'] ?? [];
-                        if (!empty($contact)) {
-                            $customerName = trim(($contact['NAME'] ?? '') . ' ' . ($contact['LAST_NAME'] ?? ''));
-                            $phones = $contact['PHONE'] ?? [];
-                            if (!empty($phones) && is_array($phones)) {
-                                $dealPhone = $phones[0]['VALUE'] ?? '';
-                            }
-                        }
+            if ($contactId) {
+                $contactResponse = $client->get('crm.contact.get', ['ID' => $contactId]);
+                $contact = $contactResponse['result'] ?? [];
+                if (!empty($contact)) {
+                    $customerName = trim(($contact['NAME'] ?? '') . ' ' . ($contact['LAST_NAME'] ?? ''));
+                $phones = $contact['PHONE'] ?? [];
+                if (!empty($phones) && is_array($phones)) {
+                    $dealPhone = $phones[0]['VALUE'] ?? '';
+                }
+            }
                     }
                     
                     DealStageSnapshot::where('deal_id', $dealId)
                         ->whereDate('changed_at', $this->date)
-                        ->update([
-                            'deal_title' => $deal['TITLE'] ?? '',
-                            'assigned_by_id' => $assignedById,
-                            'assigned_by_name' => $assignedByName,
-                            'category_id' => $deal['CATEGORY_ID'] ?? null,
+                            ->update([
+                                'deal_title' => $deal['TITLE'] ?? '',
+                                'assigned_by_id' => $assignedById,
+                                'assigned_by_name' => $assignedByName,
+                                'category_id' => $deal['CATEGORY_ID'] ?? null,
                             'city' => $deal['UF_CRM_VAC_CITY'] ?? '',
                             'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? '',
                             'customer_name' => $customerName,
@@ -798,7 +798,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                             'interview_completed' => $this->normalizeBoolean($deal['UF_CRM_1760529061059'] ?? null),
                         ]);
                 }
-            }
+                    }
         } catch (\Exception $e) {
             // Игнорируем ошибки синхронизации отдельных сделок
         }
