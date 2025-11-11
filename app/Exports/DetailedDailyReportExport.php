@@ -98,11 +98,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             $this->refreshInterviewResultsFromBitrix($dealIds, $dayStart, $dayEnd);
         }
         
-        // Перед выгрузкой тянем свежие данные из Bitrix24 и обновляем локальный снапшот
-        $bitrixDeals = config('bitrix.enable_incremental_sync', false) ? [] : $this->refreshDealsFromBitrix($dealIds);
+        // После синхронизации перечитываем свежие данные из БД
+        $deals = DB::query()->fromSub($latestDealsSub, 'latest')->get();
             
         foreach ($deals as $deal) {
-            $this->applyBitrixData($deal, $bitrixDeals[$deal->deal_id] ?? null);
             // Используем уже полученную последнюю стадию из основного запроса
             $stageId = $deal->stage_id;
             
