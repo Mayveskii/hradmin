@@ -76,61 +76,24 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
 
-        // Используем IncrementalSyncService для подтягивания свежих данных из Bitrix24
-        if (config('bitrix.enable_incremental_sync', false)) {
-            $syncService = app(\App\Services\IncrementalSyncService::class);
-            $dayStart = Carbon::parse($this->date)->startOfDay();
-            $dayEnd = (clone $dayStart)->endOfDay();
-            
-            // Синхронизируем ВСЕ сделки за день 
-            $syncService->syncRecentDeals($dealIds, $dayStart);
-            
-            // Синхронизируем результаты задач за день
-            $syncService->syncTaskResults($dealIds, $dayStart, $dayEnd);
-            
-            // Синхронизируем историю стадий за день
-            $syncService->syncStageHistory($dealIds, $dayStart, $dayEnd);
-        } else {
-            // Fallback: используем старую логику
-            $dayStart = Carbon::parse($this->date)->startOfDay();
-            $dayEnd = (clone $dayStart)->endOfDay();
-            $this->refreshStageHistoryFromBitrix($dealIds, $dayStart, $dayEnd);
-            $this->refreshInterviewResultsFromBitrix($dealIds, $dayStart, $dayEnd);
-        }
+        // Граница дня: до 18:00
+        $dayStart = Carbon::parse($this->date)->startOfDay();
+        $dayCutoff = Carbon::parse($this->date)->setTime(18, 0, 0);
         
-        // После синхронизации перечитываем свежие данные из БД
-        $deals = DB::query()->fromSub($latestDealsSub, 'latest')->get();
+        // Получаем исторические данные из Bitrix24 для всех сделок
+        $historicalData = $this->getHistoricalDataFromBitrix($dealIds, $dayCutoff);
             
         foreach ($deals as $deal) {
-            // Используем уже полученную последнюю стадию из основного запроса
-            $stageId = $deal->stage_id;
+            $dealHistoricalState = $historicalData[$deal->deal_id] ?? null;
             
-            // Получаем стадию на НАЧАЛО дня (последняя запись до начала выбранной даты)
-            $stageAtDayStart = DealStageSnapshot::where('deal_id', $deal->deal_id)
-                ->where('changed_at', '<', $this->date . ' 00:00:00')
-                ->orderBy('changed_at', 'desc')
-                ->value('stage_id');
+            if (!$dealHistoricalState) {
+                continue;
+            }
             
-            // Получаем все переходы за день (исключаем записи созданные только для результата собеседования)
-            $stagesInDay = DealStageSnapshot::where('deal_id', $deal->deal_id)
-                ->whereDate('changed_at', $this->date)
-                ->where(function($query) {
-                    $query->whereNull('interview_result')
-                          ->orWhere('interview_result', '=', '');
-                })
-                ->pluck('stage_id')
-                ->toArray();
-            
-            // Проверяем есть ли interview_result в любой записи за этот день
-            $interviewResultToday = DealStageSnapshot::where('deal_id', $deal->deal_id)
-                ->whereDate('changed_at', $this->date)
-                ->whereNotNull('interview_result')
-                ->where('interview_result', '!=', '')
-                ->exists();
-            
-            // Объединяем: стадия на начало дня + все переходы за день
-            $stages = $stageAtDayStart ? array_merge([$stageAtDayStart], $stagesInDay) : $stagesInDay;
-            $stages = array_unique($stages);
+            // Используем исторические данные из Bitrix24
+            $stages = $dealHistoricalState['stages'];
+            $interviewCompleted = $dealHistoricalState['interview_completed'];
+            $interviewResultToday = !empty($dealHistoricalState['interview_result']);
             
             $isColdSearch = empty($deal->deal_title) || str_starts_with($deal->deal_title, 'Сделка #');
             
@@ -159,7 +122,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             }
             
             // ПРОПУСКАЕМ новые отклики, которые не просмотрены и не двигались по воронке
-            if (!$isReallyViewed && !$interviewResultToday && count($stagesInDay) === 1 && in_array('C1:NEW', $stagesInDay)) {
+            if (!$isReallyViewed && !$interviewResultToday && count($stages) === 1 && in_array('C1:NEW', $stages)) {
                 continue;
             }
             
@@ -170,18 +133,18 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'responsible' => $deal->assigned_by_name ?? '',
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
                 'viewed' => $isReallyViewed ? '✓' : '',
-                'not_reached' => in_array('C1:UC_C6GKX5', $stagesInDay) ? '✓' : '',
+                'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
                 'selected' => ($isSelected || ($interviewResultToday && !$isRefusal)) ? '✓' : '',
-                'interview_completed' => ($deal->interview_completed || $interviewResultToday) ? '✓' : '',
-                'passed_to_client' => in_array('C1:1', $stagesInDay) ? '✓' : '',
-                'interview_scheduled' => in_array('C1:3', $stagesInDay) ? '✓' : '',
-                'client_interview' => ($interviewResultToday || in_array('C1:5', $stagesInDay)) ? '✓' : '',
-                'offer_made' => in_array('C1:6', $stagesInDay) ? '✓' : '',
-                'hired' => in_array('C1:WON', $stagesInDay) ? '✓' : '',
-                'rejected_after_response' => in_array('C1:LOSE', $stagesInDay) ? '✓' : '',
-                'rejected_after_interview' => in_array('C1:14', $stagesInDay) ? '✓' : '',
-                'rejected_no_contact' => in_array('C1:13', $stagesInDay) ? '✓' : '',
-                'rejected_by_candidate' => in_array('C1:9', $stagesInDay) ? '✓' : '',
+                'interview_completed' => ($interviewCompleted || $interviewResultToday) ? '✓' : '',
+                'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
+                'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
+                'client_interview' => ($interviewResultToday || in_array('C1:5', $stages)) ? '✓' : '',
+                'offer_made' => in_array('C1:6', $stages) ? '✓' : '',
+                'hired' => in_array('C1:WON', $stages) ? '✓' : '',
+                'rejected_after_response' => in_array('C1:LOSE', $stages) ? '✓' : '',
+                'rejected_after_interview' => in_array('C1:14', $stages) ? '✓' : '',
+                'rejected_no_contact' => in_array('C1:13', $stages) ? '✓' : '',
+                'rejected_by_candidate' => in_array('C1:9', $stages) ? '✓' : '',
                 'cold_search' => $isColdSearch ? '✓' : '',
             ]);
         }
@@ -691,6 +654,84 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 }
             },
         ];
+    }
+
+    /**
+     * Получить историческое состояние сделок на определённую дату из Bitrix24
+     */
+    private function getHistoricalDataFromBitrix(array $dealIds, Carbon $cutoff): array
+    {
+        if (empty($dealIds)) {
+            return [];
+        }
+
+        $client = app(Bitrix24Client::class);
+        $result = [];
+
+        foreach ($dealIds as $dealId) {
+            // Получаем историю стадий
+            $historyResponse = $client->get('crm.stagehistory.list.json', [
+                'entityTypeId' => 2,
+                'filter' => ['OWNER_ID' => $dealId],
+            ]);
+
+            $stageHistory = $historyResponse['result']['items'] ?? [];
+            
+            // Фильтруем только события ДО cutoff
+            $stageHistory = array_filter($stageHistory, function($item) use ($cutoff) {
+                $createdAt = Carbon::parse($item['CREATED_TIME']);
+                return $createdAt->lte($cutoff);
+            });
+            
+            // Сортируем по времени
+            usort($stageHistory, function($a, $b) {
+                return strtotime($a['CREATED_TIME']) <=> strtotime($b['CREATED_TIME']);
+            });
+
+            // Получаем задачи и их результаты
+            $tasksResponse = $client->get('tasks.task.list', [
+                'filter' => ['UF_CRM_TASK' => "D_{$dealId}"],
+                'select' => ['ID', 'TITLE', 'CLOSED_DATE'],
+            ]);
+
+            $tasks = $tasksResponse['result']['tasks'] ?? [];
+            $interviewCompleted = false;
+            $interviewResult = null;
+
+            foreach ($tasks as $task) {
+                $taskId = $task['id'];
+                
+                $resultResponse = $client->get('tasks.task.result.list', [
+                    'taskId' => $taskId,
+                ]);
+
+                $results = $resultResponse['result'] ?? [];
+                
+                foreach ($results as $taskResult) {
+                    $resultCreatedAt = Carbon::parse($taskResult['createdDate']);
+                    
+                    // Проверяем только результаты ДО cutoff
+                    if ($resultCreatedAt->lte($cutoff)) {
+                        $interviewCompleted = true;
+                        $interviewResult = $taskResult['text'] ?? null;
+                    }
+                }
+            }
+
+            // Собираем стадии
+            $stages = array_column($stageHistory, 'STAGE_ID');
+
+            $result[$dealId] = [
+                'stages' => $stages,
+                'interview_completed' => $interviewCompleted,
+                'interview_result' => $interviewResult,
+            ];
+
+            // Rate limit protection
+            usleep(100000); // 100ms
+        }
+
+        return $result;
     }
 
 }
