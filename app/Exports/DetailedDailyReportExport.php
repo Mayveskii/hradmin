@@ -96,7 +96,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // Используем исторические данные из Bitrix24
             $stages = $dealHistoricalState['stages'];
             $interviewCompletedFromField = $dealHistoricalState['interview_completed_field'];
-            $interviewResultToday = $dealHistoricalState['interview_completed'];
+            $interviewResultToday = $dealHistoricalState['interview_completed']; // ТИ с рекрутером
+            $clientInterviewResultToday = $dealHistoricalState['client_interview_completed']; // Собеседование с заказчиком
             
             $isColdSearch = empty($deal->deal_title) || str_starts_with($deal->deal_title, 'Сделка #');
             
@@ -119,7 +120,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             $isReallyViewed = !empty($stages);
             
             // ПРОПУСКАЕМ новые отклики, которые не просмотрены и не двигались по воронке
-            if (!$isReallyViewed && !$interviewResultToday && count($stages) === 1 && in_array('C1:NEW', $stages)) {
+            if (!$isReallyViewed && !$interviewResultToday && !$clientInterviewResultToday && count($stages) === 1 && in_array('C1:NEW', $stages)) {
                 continue;
             }
             
@@ -132,10 +133,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'viewed' => $isReallyViewed ? '✓' : '',
                 'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
                 'selected' => ($isSelected || ($interviewCompletedFromField && !$isRefusal)) ? '✓' : '',
-                'interview_completed' => $interviewResultToday ? '✓' : '',
+                'interview_completed' => $interviewResultToday ? '✓' : '', // ТИ с рекрутером
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
-                'client_interview' => ($interviewCompletedFromField || in_array('C1:5', $stages)) ? '✓' : '',
+                'client_interview' => ($clientInterviewResultToday || $interviewCompletedFromField || in_array('C1:5', $stages)) ? '✓' : '', // Собеседование с заказчиком
                 'offer_made' => in_array('C1:6', $stages) ? '✓' : '',
                 'hired' => in_array('C1:WON', $stages) ? '✓' : '',
                 'rejected_after_response' => in_array('C1:LOSE', $stages) ? '✓' : '',
@@ -851,11 +852,19 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             ]);
 
             $tasks = $tasksResponse['result']['tasks'] ?? [];
-            $interviewCompleted = false;
+            
+            // ==================================================================================
+            // ВАЖНО: "Интервью проведено" и "Собеседование с заказчиком" - ЭТО РАЗНЫЕ ВЕЩИ!
+            // ==================================================================================
+            // "Интервью проведено" = ТИ (техническое интервью) с РЕКРУТЕРОМ
+            // "Собеседование с заказчиком" = встреча кандидата с ЗАКАЗЧИКОМ (внутренним клиентом)
+            $interviewCompleted = false; // ТИ с рекрутером
+            $clientInterviewCompleted = false; // Собеседование с заказчиком
             $interviewResult = null;
 
             foreach ($tasks as $task) {
                 $taskId = $task['id'];
+                $taskTitle = mb_strtolower($task['title'] ?? '');
                 
                 $resultResponse = $client->get('tasks.task.result.list', [
                     'taskId' => $taskId,
@@ -873,8 +882,15 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     
                     // Проверяем только результаты МЕЖДУ dayStart и dayCutoff (8:00 - 18:00)
                     if ($resultCreatedAt->gte($dayStart) && $resultCreatedAt->lte($dayCutoff)) {
-                        $interviewCompleted = true;
-                        $interviewResult = $taskResult['text'] ?? null;
+                        // Различаем по названию задачи
+                        if (stripos($taskTitle, 'собеседование') !== false) {
+                            // Это собеседование с ЗАКАЗЧИКОМ
+                            $clientInterviewCompleted = true;
+                        } else {
+                            // Это ТИ с рекрутером
+                            $interviewCompleted = true;
+                            $interviewResult = $taskResult['text'] ?? null;
+                        }
                     }
                 }
             }
@@ -885,6 +901,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             $result[$dealId] = [
                 'stages' => $stages,
                 'interview_completed' => $interviewCompleted,
+                'client_interview_completed' => $clientInterviewCompleted,
                 'interview_result' => $interviewResult,
                 'interview_completed_field' => $interviewCompletedField,
             ];
