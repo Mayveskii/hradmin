@@ -297,6 +297,7 @@ class IncrementalSyncService
 
     /**
      * Update deal snapshot with fresh data
+     * ТОЛЬКО обновляет assigned_by_id/name, НЕ трогает исторические interview_completed/uf_crm_selected
      */
     private function updateDealSnapshot(array $dealData): void
     {
@@ -305,8 +306,6 @@ class IncrementalSyncService
             return;
         }
 
-        $interviewCompleted = $this->normalizeBoolean($dealData['UF_CRM_1760529061059'] ?? null);
-        $ufSelected = $dealData['UF_CRM_1758696624647'] ?? null;
         $assignedById = $dealData['ASSIGNED_BY_ID'] ?? null;
         $assignedByName = $this->composeUserName($dealData);
 
@@ -315,10 +314,9 @@ class IncrementalSyncService
             $assignedByName = $this->resolveUserName((string) $assignedById);
         }
 
+        // Обновляем ТОЛЬКО assigned_by (не трогаем interview_completed и uf_crm_selected)
         DealStageSnapshot::where('deal_id', $dealId)
             ->update([
-                'interview_completed' => $interviewCompleted,
-                'uf_crm_selected' => $ufSelected,
                 'assigned_by_id' => $assignedById,
                 'assigned_by_name' => $assignedByName,
                 'synced_at' => now(),
@@ -327,17 +325,20 @@ class IncrementalSyncService
 
     /**
      * Update task result in snapshots
+     * Обновляет ТОЛЬКО записи после даты создания результата задачи
      */
     private function updateTaskResult(int $dealId, array $result, Carbon $periodStart, Carbon $periodEnd): void
     {
         $interviewResult = $result['text'] ?? $result['TEXT'] ?? null;
+        $resultCreatedAt = isset($result['createdDate']) ? Carbon::parse($result['createdDate']) : null;
 
-        if (empty($interviewResult)) {
+        if (empty($interviewResult) || !$resultCreatedAt) {
             return;
         }
 
+        // Обновляем только снапшоты, созданные ПОСЛЕ результата задачи
         DealStageSnapshot::where('deal_id', $dealId)
-            ->whereBetween('changed_at', [$periodStart, $periodEnd])
+            ->where('changed_at', '>=', $resultCreatedAt)
             ->update([
                 'interview_result' => $interviewResult,
                 'interview_completed' => true,
