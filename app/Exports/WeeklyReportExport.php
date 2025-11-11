@@ -60,15 +60,15 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
             $responsible = $row['responsible'] ?? '';
             return $responsible === '' ? 'Без ответственного' : $responsible;
         });
-
+        
         foreach ($groupedByHr as $hrName => $rows) {
             if ($hrName !== 'Без ответственного') {
                 $normalized = mb_strtolower($hrName);
                 if (Str::contains($normalized, $this->excludedResponsibles)) {
                     continue;
                 }
-            }
-
+        }
+        
             $metricsTotals = array_fill_keys(array_keys($this->metrics), 0);
             $hrDealTotal = 0;
 
@@ -102,7 +102,7 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
                 'total' => $hrDealTotal,
             ], $metricsTotals));
         }
-
+        
         return $summaryRows;
     }
 

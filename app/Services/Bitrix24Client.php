@@ -30,8 +30,30 @@ class Bitrix24Client
         $query = $this->token !== '' ? array_merge(['auth' => $this->token], $params) : $params;
 
         $startTime = microtime(true);
+        
+        // Log request start
+        \Illuminate\Support\Facades\Log::debug('Bitrix24 API request', [
+            'method' => $method,
+            'params_count' => count($params),
+        ]);
+        
         $resp = Http::timeout(15)->retry(3, 250, throw: false)->get($url, $query);
         $duration = round((microtime(true) - $startTime) * 1000);
+        
+        // Log response
+        if ($resp->failed()) {
+            \Illuminate\Support\Facades\Log::warning('Bitrix24 API error', [
+                'method' => $method,
+                'status' => $resp->status(),
+                'duration_ms' => $duration,
+                'error' => $resp->json()['error'] ?? null,
+            ]);
+        } else {
+            \Illuminate\Support\Facades\Log::debug('Bitrix24 API success', [
+                'method' => $method,
+                'duration_ms' => $duration,
+            ]);
+        }
         
         // Логируем метрики API
         $this->logApiUsage($method, $url, $duration, $resp->status(), $resp->failed());

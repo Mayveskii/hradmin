@@ -76,14 +76,30 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
 
-        // Сначала подтягиваем историю стадий из Bitrix24, чтобы учесть свежие переходы
-        $dayStart = Carbon::parse($this->date)->startOfDay();
-        $dayEnd = (clone $dayStart)->endOfDay();
-        $this->refreshStageHistoryFromBitrix($dealIds, $dayStart, $dayEnd);
-        $this->refreshInterviewResultsFromBitrix($dealIds, $dayStart, $dayEnd);
+        // Используем IncrementalSyncService для подтягивания свежих данных из Bitrix24
+        if (config('bitrix.enable_incremental_sync', false)) {
+            $syncService = app(\App\Services\IncrementalSyncService::class);
+            $dayStart = Carbon::parse($this->date)->startOfDay();
+            $dayEnd = (clone $dayStart)->endOfDay();
+            
+            // Синхронизируем свежие изменения сделок (за последние 5 минут)
+            $syncService->syncRecentDeals($dealIds, now()->subMinutes(5));
+            
+            // Синхронизируем результаты задач за день
+            $syncService->syncTaskResults($dealIds, $dayStart, $dayEnd);
+            
+            // Синхронизируем историю стадий за день
+            $syncService->syncStageHistory($dealIds, $dayStart, $dayEnd);
+        } else {
+            // Fallback: используем старую логику
+            $dayStart = Carbon::parse($this->date)->startOfDay();
+            $dayEnd = (clone $dayStart)->endOfDay();
+            $this->refreshStageHistoryFromBitrix($dealIds, $dayStart, $dayEnd);
+            $this->refreshInterviewResultsFromBitrix($dealIds, $dayStart, $dayEnd);
+        }
         
         // Перед выгрузкой тянем свежие данные из Bitrix24 и обновляем локальный снапшот
-        $bitrixDeals = $this->refreshDealsFromBitrix($dealIds);
+        $bitrixDeals = config('bitrix.enable_incremental_sync', false) ? [] : $this->refreshDealsFromBitrix($dealIds);
             
         foreach ($deals as $deal) {
             $this->applyBitrixData($deal, $bitrixDeals[$deal->deal_id] ?? null);
@@ -379,34 +395,42 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             return null;
         }
 
+        // Check memory cache first
         if (isset($this->userNameCache[$userId])) {
             return $this->userNameCache[$userId];
         }
 
-        $client = app(Bitrix24Client::class);
-        $response = $client->get('user.get', ['ID' => $userId]);
-        $users = $response['result']['users'] ?? ($response['result'] ?? []);
+        // Check Redis cache
+        $cacheKey = "user:name:{$userId}";
+        $cacheTtl = config('bitrix.cache_ttl.user_names', 86400);
 
-        if (is_array($users)) {
-            $user = $users;
-            if (isset($users[0])) {
-                $user = $users[0];
+        $name = \Illuminate\Support\Facades\Cache::remember($cacheKey, $cacheTtl, function () use ($userId) {
+            $client = app(Bitrix24Client::class);
+            $response = $client->get('user.get', ['ID' => $userId]);
+            $users = $response['result']['users'] ?? ($response['result'] ?? []);
+
+            if (is_array($users)) {
+                $user = $users;
+                if (isset($users[0])) {
+                    $user = $users[0];
+                }
+            } else {
+                $user = null;
             }
-        } else {
-            $user = null;
-        }
 
-        if (!is_array($user)) {
-            return $this->userNameCache[$userId] = null;
-        }
+            if (!is_array($user)) {
+                return null;
+            }
 
-        $parts = array_filter([
-            $user['NAME'] ?? null,
-            $user['SECOND_NAME'] ?? null,
-            $user['LAST_NAME'] ?? null,
-        ]);
+            $parts = array_filter([
+                $user['NAME'] ?? null,
+                $user['SECOND_NAME'] ?? null,
+                $user['LAST_NAME'] ?? null,
+            ]);
 
-        $name = empty($parts) ? null : trim(implode(' ', $parts));
+            return empty($parts) ? null : trim(implode(' ', $parts));
+        });
+
         return $this->userNameCache[$userId] = $name;
     }
 

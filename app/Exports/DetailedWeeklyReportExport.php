@@ -63,8 +63,24 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
 
-        // Рely only on локальный снапшот, чтобы не упираться в таймауты Bitrix при недельной выгрузке
-        $this->refreshInterviewResultsFromBitrix($dealIds, $start, $end);
+        // Используем IncrementalSyncService для подтягивания свежих данных из Bitrix24
+        // Для недельного отчёта делаем более широкое окно синхронизации
+        if (config('bitrix.enable_incremental_sync', false)) {
+            $syncService = app(\App\Services\IncrementalSyncService::class);
+            
+            // Синхронизируем свежие изменения сделок (за последний час)
+            $syncService->syncRecentDeals($dealIds, now()->subHour(1));
+            
+            // Синхронизируем результаты задач за неделю
+            $syncService->syncTaskResults($dealIds, $start, $end);
+            
+            // Синхронизируем историю стадий за неделю
+            $syncService->syncStageHistory($dealIds, $start, $end);
+        } else {
+            // Fallback: используем старую логику
+            $this->refreshInterviewResultsFromBitrix($dealIds, $start, $end);
+        }
+        
         $bitrixDeals = [];
 
         foreach ($deals as $deal) {
@@ -369,34 +385,42 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
             return null;
         }
 
+        // Check memory cache first
         if (isset($this->userNameCache[$userId])) {
             return $this->userNameCache[$userId];
         }
 
-        $client = app(Bitrix24Client::class);
-        $response = $client->get('user.get', ['ID' => $userId]);
-        $users = $response['result']['users'] ?? ($response['result'] ?? []);
+        // Check Redis cache
+        $cacheKey = "user:name:{$userId}";
+        $cacheTtl = config('bitrix.cache_ttl.user_names', 86400);
 
-        if (is_array($users)) {
-            $user = $users;
-            if (isset($users[0])) {
-                $user = $users[0];
+        $name = \Illuminate\Support\Facades\Cache::remember($cacheKey, $cacheTtl, function () use ($userId) {
+            $client = app(Bitrix24Client::class);
+            $response = $client->get('user.get', ['ID' => $userId]);
+            $users = $response['result']['users'] ?? ($response['result'] ?? []);
+
+            if (is_array($users)) {
+                $user = $users;
+                if (isset($users[0])) {
+                    $user = $users[0];
+                }
+            } else {
+                $user = null;
             }
-        } else {
-            $user = null;
-        }
 
-        if (!is_array($user)) {
-            return $this->userNameCache[$userId] = null;
-        }
+            if (!is_array($user)) {
+                return null;
+            }
 
-        $parts = array_filter([
-            $user['NAME'] ?? null,
-            $user['SECOND_NAME'] ?? null,
-            $user['LAST_NAME'] ?? null,
-        ]);
+            $parts = array_filter([
+                $user['NAME'] ?? null,
+                $user['SECOND_NAME'] ?? null,
+                $user['LAST_NAME'] ?? null,
+            ]);
 
-        $name = empty($parts) ? null : trim(implode(' ', $parts));
+            return empty($parts) ? null : trim(implode(' ', $parts));
+        });
+
         return $this->userNameCache[$userId] = $name;
     }
 
