@@ -757,34 +757,27 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     continue;
                 }
                 
-                // Проверяем, есть ли уже такая запись
-                $exists = DB::table('deal_stage_snapshots')
-                    ->where('deal_id', $dealId)
-                    ->where('stage_id', $stageId)
-                    ->where('changed_at', $createdTime)
-                    ->exists();
-                
-                if ($exists) {
-                    continue;
-                }
-                
-                // Вставляем запись
-                DB::table('deal_stage_snapshots')->insert([
-                    'deal_id' => $dealId,
-                    'stage_id' => $stageId,
-                    'deal_title' => $deal['TITLE'] ?? '',
-                    'deal_phone' => $dealPhone,
-                    'assigned_by_id' => $assignedById,
-                    'assigned_by_name' => $assignedByName,
-                    'city' => $deal['UF_CRM_VAC_CITY'] ?? '',
-                    'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? '',
-                    'customer_name' => $customerName,
-                    'category_id' => $deal['CATEGORY_ID'] ?? null,
-                    'uf_crm_selected' => $ufSelected,
-                    'interview_completed' => $interviewCompleted,
-                    'changed_at' => $createdTime,
-                    'synced_at' => now(),
-                ]);
+                // Используем updateOrInsert для избежания дубликатов
+                DB::table('deal_stage_snapshots')->updateOrInsert(
+                    [
+                        'deal_id' => $dealId,
+                        'stage_id' => $stageId,
+                        'changed_at' => $createdTime,
+                    ],
+                    [
+                        'deal_title' => $deal['TITLE'] ?? '',
+                        'deal_phone' => $dealPhone,
+                        'assigned_by_id' => $assignedById,
+                        'assigned_by_name' => $assignedByName,
+                        'city' => $deal['UF_CRM_VAC_CITY'] ?? '',
+                        'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? '',
+                        'customer_name' => $customerName,
+                        'category_id' => $deal['CATEGORY_ID'] ?? null,
+                        'uf_crm_selected' => $ufSelected,
+                        'interview_completed' => $interviewCompleted,
+                        'synced_at' => now(),
+                    ]
+                );
             }
             
             usleep(100000); // Rate limit
