@@ -58,6 +58,15 @@ class DailyReport extends Page
     
     public function exportExcel()
     {
+        if (empty($this->responsibleId)) {
+            \Filament\Notifications\Notification::make()
+                ->title('Ошибка')
+                ->body('Выберите ответственного для формирования отчёта')
+                ->danger()
+                ->send();
+            return;
+        }
+        
         $date = $this->reportDate ?? now()->toDateString();
         
         // Синхронизация ВСЕГДА перед экспортом для гарантии актуальности данных
@@ -72,6 +81,15 @@ class DailyReport extends Page
     
     public function exportDetailedExcel()
     {
+        if (empty($this->responsibleId)) {
+            \Filament\Notifications\Notification::make()
+                ->title('Ошибка')
+                ->body('Выберите ответственного для формирования отчёта')
+                ->danger()
+                ->send();
+            return;
+        }
+        
         $date = $this->reportDate ?? now()->toDateString();
         
         // Синхронизация ВСЕГДА перед экспортом для гарантии актуальности данных
