@@ -82,8 +82,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             $dayStart = Carbon::parse($this->date)->startOfDay();
             $dayEnd = (clone $dayStart)->endOfDay();
             
-            // Синхронизируем свежие изменения сделок (за последние 5 минут)
-            $syncService->syncRecentDeals($dealIds, now()->subMinutes(5));
+            // Синхронизируем ВСЕ сделки за день (не только за последние 5 минут)
+            $syncService->syncRecentDeals($dealIds, $dayStart);
             
             // Синхронизируем результаты задач за день
             $syncService->syncTaskResults($dealIds, $dayStart, $dayEnd);
