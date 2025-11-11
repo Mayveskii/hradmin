@@ -310,6 +310,11 @@ class IncrementalSyncService
         $assignedById = $dealData['ASSIGNED_BY_ID'] ?? null;
         $assignedByName = $this->composeUserName($dealData);
 
+        // Если имя не получилось из crm.deal.list, запрашиваем через user.get
+        if (empty($assignedByName) && !empty($assignedById)) {
+            $assignedByName = $this->resolveUserName((string) $assignedById);
+        }
+
         DealStageSnapshot::where('deal_id', $dealId)
             ->update([
                 'interview_completed' => $interviewCompleted,
@@ -409,6 +414,48 @@ class IncrementalSyncService
         }
 
         return trim(implode(' ', $parts));
+    }
+
+    /**
+     * Resolve user name from Bitrix24 user.get API with caching
+     */
+    private function resolveUserName(string $userId): ?string
+    {
+        if ($userId === '') {
+            return null;
+        }
+
+        $cacheKey = "user:name:{$userId}";
+        $cacheTtl = config('bitrix.cache_ttl.user_names', 86400);
+
+        return \Illuminate\Support\Facades\Cache::remember($cacheKey, $cacheTtl, function () use ($userId) {
+            $response = $this->rateLimiter->throttle(function () use ($userId) {
+                return $this->client->get('user.get', ['ID' => $userId]);
+            });
+
+            $users = $response['result']['users'] ?? ($response['result'] ?? []);
+
+            if (is_array($users)) {
+                $user = $users;
+                if (isset($users[0])) {
+                    $user = $users[0];
+                }
+            } else {
+                $user = null;
+            }
+
+            if (!is_array($user)) {
+                return null;
+            }
+
+            $parts = array_filter([
+                $user['NAME'] ?? null,
+                $user['SECOND_NAME'] ?? null,
+                $user['LAST_NAME'] ?? null,
+            ]);
+
+            return empty($parts) ? null : trim(implode(' ', $parts));
+        });
     }
 
     /**
