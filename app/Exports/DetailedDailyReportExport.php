@@ -708,6 +708,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 $results = $resultResponse['result'] ?? [];
                 
                 foreach ($results as $taskResult) {
+                    if (!isset($taskResult['createdDate'])) {
+                        continue;
+                    }
+                    
                     $resultCreatedAt = Carbon::parse($taskResult['createdDate']);
                     
                     // Проверяем только результаты ДО cutoff
