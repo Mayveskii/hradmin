@@ -92,8 +92,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             
             // Используем исторические данные из Bitrix24
             $stages = $dealHistoricalState['stages'];
-            $interviewCompleted = $dealHistoricalState['interview_completed'];
-            $interviewResultToday = !empty($dealHistoricalState['interview_result']);
+            $interviewCompletedFromField = $this->normalizeBoolean($deal->interview_completed ?? null);
+            $interviewResultToday = $dealHistoricalState['interview_completed'];
             
             $isColdSearch = empty($deal->deal_title) || str_starts_with($deal->deal_title, 'Сделка #');
             
@@ -128,11 +128,11 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
                 'viewed' => $isReallyViewed ? '✓' : '',
                 'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
-                'selected' => ($isSelected || ($interviewResultToday && !$isRefusal)) ? '✓' : '',
-                'interview_completed' => ($interviewCompleted || $interviewResultToday) ? '✓' : '',
+                'selected' => ($isSelected || ($interviewCompletedFromField && !$isRefusal)) ? '✓' : '',
+                'interview_completed' => $interviewCompletedFromField ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
-                'client_interview' => in_array('C1:5', $stages) ? '✓' : '',
+                'client_interview' => ($interviewResultToday || in_array('C1:5', $stages)) ? '✓' : '',
                 'offer_made' => in_array('C1:6', $stages) ? '✓' : '',
                 'hired' => in_array('C1:WON', $stages) ? '✓' : '',
                 'rejected_after_response' => in_array('C1:LOSE', $stages) ? '✓' : '',
