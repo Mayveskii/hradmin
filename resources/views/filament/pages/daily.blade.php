@@ -81,10 +81,10 @@
                        class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white">
             </div>
             <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Ответственный</label>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Ответственный <span class="text-red-500">*</span></label>
                 <select wire:model.live="responsibleId" 
                         class="w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white">
-                    <option value="">Все</option>
+                    <option value="">Выберите сотрудника</option>
                     @foreach($this->getUserOptions() as $id => $name)
                         <option value="{{ $id }}">{{ $name }}</option>
                     @endforeach
