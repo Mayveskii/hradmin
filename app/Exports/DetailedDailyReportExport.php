@@ -722,7 +722,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             
             // Получаем имя ответственного
             $assignedById = $deal['ASSIGNED_BY_ID'] ?? null;
-            $assignedByName = $this->getUserName($assignedById);
+            $assignedByName = $this->resolveUserName($assignedById);
             
             // Получаем имя заказчика
             $contactId = $deal['CONTACT_ID'] ?? null;
