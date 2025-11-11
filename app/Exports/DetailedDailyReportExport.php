@@ -92,7 +92,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             
             // Используем исторические данные из Bitrix24
             $stages = $dealHistoricalState['stages'];
-            $interviewCompletedFromField = $this->normalizeBoolean($deal->interview_completed ?? null);
+            $interviewCompletedFromField = $dealHistoricalState['interview_completed_field'];
             $interviewResultToday = $dealHistoricalState['interview_completed'];
             
             $isColdSearch = empty($deal->deal_title) || str_starts_with($deal->deal_title, 'Сделка #');
@@ -663,6 +663,14 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         $result = [];
 
         foreach ($dealIds as $dealId) {
+            // Получаем данные сделки из Bitrix24 (включая поле "Интервью проведено")
+            $dealResponse = $client->get('crm.deal.get', [
+                'ID' => $dealId,
+            ]);
+            
+            $dealData = $dealResponse['result'] ?? [];
+            $interviewCompletedField = $this->normalizeBoolean($dealData['UF_CRM_1760529061059'] ?? null);
+            
             // Получаем историю стадий
             $historyResponse = $client->get('crm.stagehistory.list.json', [
                 'entityTypeId' => 2,
@@ -724,6 +732,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'stages' => $stages,
                 'interview_completed' => $interviewCompleted,
                 'interview_result' => $interviewResult,
+                'interview_completed_field' => $interviewCompletedField,
             ];
 
             // Rate limit protection
