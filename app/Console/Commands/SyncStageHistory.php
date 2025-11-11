@@ -850,15 +850,36 @@ class SyncStageHistory extends Command
             }
             
             if (!empty($batch)) {
-                // Сохраняем в БД СНАЧАЛА
+                // Синхронизируем детали сделки
+                $this->syncDealDetails($client, [$dealId]);
+                
+                // Получаем данные сделки для заполнения новых записей
+                $dealData = DealStageSnapshot::where('deal_id', $dealId)
+                    ->whereNotNull('deal_title')
+                    ->orderBy('changed_at', 'desc')
+                    ->first();
+                
+                // Заполняем новые записи данными сделки
+                if ($dealData) {
+                    foreach ($batch as &$item) {
+                        $item['deal_title'] = $dealData->deal_title;
+                        $item['source_description'] = $dealData->source_description;
+                        $item['assigned_by_id'] = $dealData->assigned_by_id;
+                        $item['category_id'] = $dealData->category_id;
+                        $item['source_id'] = $dealData->source_id;
+                        $item['city'] = $dealData->city;
+                        $item['vacancy_title'] = $dealData->vacancy_title;
+                        $item['candidate_name'] = $dealData->candidate_name;
+                        $item['customer_name'] = $dealData->customer_name;
+                    }
+                }
+                
+                // Сохраняем в БД
                 DealStageSnapshot::upsert(
                     $batch,
                     ['deal_id', 'changed_at', 'stage_id'],
-                    ['synced_at', 'stage_name']
+                    ['synced_at', 'stage_name', 'deal_title', 'source_description', 'assigned_by_id', 'category_id', 'source_id', 'city', 'vacancy_title', 'candidate_name', 'customer_name']
                 );
-                
-                // Синхронизируем детали сделки ПОСЛЕ вставки
-                $this->syncDealDetails($client, [$dealId]);
                 
                 return count($batch);
             }
