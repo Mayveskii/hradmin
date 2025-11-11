@@ -36,6 +36,9 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     {
         $collection = collect();
         
+        // СНАЧАЛА синхронизируем актуальные данные из Bitrix24 за этот день
+        $this->syncDayDeals();
+        
         // ИСПРАВЛЕНО: Получаем только те сделки, у которых БЫЛИ ПЕРЕХОДЫ в выбранную дату
         // А не все сделки, которые существовали до конца дня
         $dealsWithActivityQuery = DB::table('deal_stage_snapshots')
@@ -648,6 +651,157 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 }
             },
         ];
+    }
+
+    /**
+     * Синхронизировать сделки за выбранный день из Bitrix24
+     */
+    private function syncDayDeals(): void
+    {
+        $client = app(Bitrix24Client::class);
+        $stageSync = app(StageSyncService::class);
+        
+        // Получаем список сделок измененных в этот день
+        $filter = [
+            '>=DATE_MODIFY' => $this->date . 'T00:00:00',
+            '<DATE_MODIFY' => Carbon::parse($this->date)->addDay()->format('Y-m-d') . 'T00:00:00',
+        ];
+        
+        if (!empty($this->responsibleId)) {
+            $filter['ASSIGNED_BY_ID'] = $this->responsibleId;
+        }
+        
+        $dealIds = [];
+        $start = 0;
+        do {
+            $response = $client->get('crm.deal.list', [
+                'filter' => $filter,
+                'select' => ['ID'],
+                'start' => $start,
+            ]);
+            
+            $items = $response['result'] ?? [];
+            if (empty($items)) {
+                break;
+            }
+            
+            foreach ($items as $item) {
+                $dealIds[] = (int) $item['ID'];
+            }
+            
+            $start += 50;
+        } while (count($items) === 50);
+        
+        if (empty($dealIds)) {
+            return;
+        }
+        
+        // Для каждой сделки синхронизируем историю стадий
+        foreach ($dealIds as $dealId) {
+            $this->syncSingleDeal($client, $stageSync, $dealId);
+        }
+    }
+    
+    /**
+     * Синхронизировать одну сделку из Bitrix24
+     */
+    private function syncSingleDeal(Bitrix24Client $client, StageSyncService $stageSync, int $dealId): void
+    {
+        try {
+            $batch = [];
+            
+            // Получаем историю стадий для сделки
+            foreach ($client->listAllStageHistory(['OWNER_ID' => $dealId]) as $page) {
+                if (isset($page['error'])) {
+                    break;
+                }
+                
+                $result = $page['result'] ?? [];
+                if (empty($result)) {
+                    continue;
+                }
+                
+                $dayStart = Carbon::parse($this->date)->startOfDay();
+                $dayEnd = Carbon::parse($this->date)->endOfDay();
+                
+                foreach ($result as $item) {
+                    $stageId = (string) ($item['__stage_id'] ?? $item['STAGE_ID'] ?? $item['STATUS_ID'] ?? '');
+                    $changedAt = $item['__ts'] ?? $item['CREATED_TIME'] ?? $item['CREATED_DATE'] ?? $item['MODIFY_TIME'] ?? null;
+                    
+                    if (!$stageId || !$changedAt) {
+                        continue;
+                    }
+                    
+                    $changedAt = Carbon::parse($changedAt);
+                    
+                    // Фильтруем только события за выбранную дату
+                    if ($changedAt->lt($dayStart) || $changedAt->gt($dayEnd)) {
+                        continue;
+                    }
+                    
+                    $stageName = $stageSync->getStageName($stageId);
+                    
+                    $batch[] = [
+                        'deal_id' => $dealId,
+                        'stage_id' => $stageId,
+                        'stage_name' => $stageName,
+                        'changed_at' => $changedAt,
+                        'synced_at' => now(),
+                    ];
+                }
+            }
+            
+            if (!empty($batch)) {
+                // Сохраняем в БД
+                DealStageSnapshot::upsert(
+                    $batch,
+                    ['deal_id', 'changed_at', 'stage_id'],
+                    ['synced_at', 'stage_name']
+                );
+                
+                // Обновляем детали сделки
+                $dealResponse = $client->get('crm.deal.get', ['ID' => $dealId]);
+                $deal = $dealResponse['result'] ?? null;
+                
+                if ($deal) {
+                    $assignedById = $deal['ASSIGNED_BY_ID'] ?? null;
+                    $assignedByName = $this->resolveUserName((string) $assignedById);
+                    
+                    $contactId = $deal['CONTACT_ID'] ?? null;
+                    $customerName = '';
+                    $dealPhone = '';
+                    
+                    if ($contactId) {
+                        $contactResponse = $client->get('crm.contact.get', ['ID' => $contactId]);
+                        $contact = $contactResponse['result'] ?? [];
+                        if (!empty($contact)) {
+                            $customerName = trim(($contact['NAME'] ?? '') . ' ' . ($contact['LAST_NAME'] ?? ''));
+                            $phones = $contact['PHONE'] ?? [];
+                            if (!empty($phones) && is_array($phones)) {
+                                $dealPhone = $phones[0]['VALUE'] ?? '';
+                            }
+                        }
+                    }
+                    
+                    DealStageSnapshot::where('deal_id', $dealId)
+                        ->whereDate('changed_at', $this->date)
+                        ->update([
+                            'deal_title' => $deal['TITLE'] ?? '',
+                            'assigned_by_id' => $assignedById,
+                            'assigned_by_name' => $assignedByName,
+                            'category_id' => $deal['CATEGORY_ID'] ?? null,
+                            'city' => $deal['UF_CRM_VAC_CITY'] ?? '',
+                            'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? '',
+                            'customer_name' => $customerName,
+                            'deal_phone' => $dealPhone,
+                            'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
+                            'interview_completed' => $this->normalizeBoolean($deal['UF_CRM_1760529061059'] ?? null),
+                        ]);
+                }
+            }
+        } catch (\Exception $e) {
+            // Игнорируем ошибки синхронизации отдельных сделок
+        }
     }
 
     /**
