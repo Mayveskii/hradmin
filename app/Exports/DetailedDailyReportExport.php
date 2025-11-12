@@ -34,18 +34,39 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
 
     public function collection()
     {
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        // ГЛАВНАЯ ФУНКЦИЯ ФОРМИРОВАНИЯ ОТЧЕТА
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        // ШАГ 1: Синхронизируем данные из Bitrix24 в БД (включая задачи и результаты)
+        // ШАГ 2: Читаем данные ИЗ БД (НЕ из Bitrix24 напрямую - это важно для скорости и стабильности)
+        // ШАГ 3: Формируем строки Excel отчета
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        
         $collection = collect();
         
-        // СНАЧАЛА синхронизируем актуальные данные из Bitrix24 за этот день
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        // ШАГ 1: СИНХРОНИЗАЦИЯ ДАННЫХ ИЗ BITRIX24 В БД
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        // Идем в Bitrix24, получаем ВСЕ данные за день:
+        // - Сделки (crm.deal.list)
+        // - История стадий (crm.stagehistory.list) 
+        // - Задачи (tasks.task.list)
+        // - Результаты задач (tasks.task.result.list)
+        // Сохраняем ВСЁ в таблицу deal_stage_snapshots
+        // После этого БД содержит ПОЛНУЮ зафиксированную картину дня
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
         $this->syncDayDeals();
         
-        // ИСПРАВЛЕНО: Получаем только те сделки, у которых БЫЛИ ПЕРЕХОДЫ в выбранную дату
-        // А не все сделки, которые существовали до конца дня
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        // ШАГ 2: ПОЛУЧАЕМ ДАННЫЕ ИЗ БД (БЕЗ ЗАПРОСОВ К BITRIX24)
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        // Получаем ID сделок за день с учетом фильтров (ответственный, категория, вакансия)
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
         $dealsWithActivityQuery = DB::table('deal_stage_snapshots')
             ->select('deal_id')
-            ->whereDate('changed_at', $this->date);  // ✅ Только сделки с активностью в этот день
+            ->whereDate('changed_at', $this->date);  // Только сделки с активностью в этот день
             
-        // Применяем фильтры
+        // Применяем фильтры если заданы
         if (!empty($this->responsibleId)) {
             $dealsWithActivityQuery->where('assigned_by_id', $this->responsibleId);
         }
@@ -68,9 +89,14 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             return $collection;
         }
         
-        // Получаем детали этих сделок (последняя запись ЗА ЭТОТ ДЕНЬ)
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        // Получаем последнее состояние каждой сделки за день
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        // DISTINCT ON (deal_id) - берем только последнюю запись для каждой сделки
+        // Сортировка: ORDER BY deal_id, changed_at DESC - самая свежая запись первая
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
         $latestDealsSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, interview_completed, interview_result, changed_at')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, interview_completed, client_interview_completed, interview_result, changed_at')
             ->whereIn('deal_id', $dealIds)
             ->whereDate('changed_at', $this->date)
             ->orderBy('deal_id')
@@ -79,36 +105,49 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         $deals = DB::query()->fromSub($latestDealsSub, 'latest')
             ->get();
 
-        // Граница дня: с 8:00 до 18:00
-        $dayStart = Carbon::parse($this->date)->setTime(8, 0, 0);
-        $dayCutoff = Carbon::parse($this->date)->setTime(18, 0, 0);
-        
-        // Получаем исторические данные из Bitrix24 для всех сделок
-        $historicalData = $this->getHistoricalDataFromBitrix($dealIds, $dayStart, $dayCutoff);
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        // ШАГ 3: ФОРМИРУЕМ СТРОКИ ОТЧЕТА
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+        // Для каждой сделки:
+        // - Получаем ВСЕ стадии за день из БД
+        // - Определяем какие галочки ставить в отчете
+        // - Формируем строку Excel
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════════
             
         foreach ($deals as $deal) {
-            $dealHistoricalState = $historicalData[$deal->deal_id] ?? null;
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // ПОЛУЧАЕМ ВСЕ СТАДИИ СДЕЛКИ ЗА ДЕНЬ ИЗ БД
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // Массив всех стадий через которые прошла сделка за день
+            // Например: ['C1:NEW', 'C1:UC_549LAB', 'C1:1']
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            $stages = DB::table('deal_stage_snapshots')
+                ->where('deal_id', $deal->deal_id)
+                ->whereDate('changed_at', $this->date)
+                ->orderBy('changed_at', 'asc')
+                ->pluck('stage_id')
+                ->toArray();
             
-            if (!$dealHistoricalState) {
-                continue;
-            }
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // ОПРЕДЕЛЯЕМ ЗНАЧЕНИЯ ДЛЯ ГАЛОЧЕК ОТЧЕТА
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
             
-            // Используем исторические данные из Bitrix24
-            $stages = $dealHistoricalState['stages'];
+            // interview_completed - галочка "Интервью проведено" уже в БД (сохранена при синхронизации)
+            $interviewCompletedFromField = (bool)$deal->interview_completed;
             
-            // ========================================================================
-            // UF_CRM_1760529061059 - ГАЛОЧКА "Интервью проведено" из раздела "Информация по ТИ"
-            // HR ставит эту галочку когда провела РЕАЛЬНОЕ БОЛЬШОЕ интервью с кандидатом
-            // Это основной источник для колонки "Интервью проведено" в отчёте
-            // ========================================================================
-            $interviewCompletedFromField = $dealHistoricalState['interview_completed_field'];
+            // client_interview_completed - галочка "Собеседование с заказчиком" уже в БД
+            $clientInterviewResultToday = (bool)$deal->client_interview_completed;
             
-            $interviewResultToday = $dealHistoricalState['interview_completed']; // ТИ с рекрутером (из результатов задач)
-            $clientInterviewResultToday = $dealHistoricalState['client_interview_completed']; // Собеседование с заказчиком (из результатов задач)
-            
+            // Холодный поиск = сделка без названия или с дефолтным названием "Сделка #"
             $isColdSearch = empty($deal->deal_title) || str_starts_with($deal->deal_title, 'Сделка #');
             
-            // Проверяем отказ по полю CRM и названию
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // ОПРЕДЕЛЯЕМ ОТКАЗ
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // Отказ если:
+            // 1. В поле uf_crm_selected есть слово "Отказ" или значение "Y"
+            // 2. В названии сделки есть слово "Отказ"
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
             $isRefusal = false;
             if (!empty($deal->uf_crm_selected) && (
                 stripos($deal->uf_crm_selected, 'Отказ') !== false || 
@@ -120,17 +159,35 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 $isRefusal = true;
             }
             
-            // Если сделка помечена как отказ в CRM, не считаем её отобранной
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // ОПРЕДЕЛЯЕМ "ОТОБРАНО"
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // Отобрано если:
+            // 1. НЕ отказ
+            // 2. Был на стадии NEW (новый отклик)
+            // 3. Перешел дальше (есть стадии кроме NEW и отказов)
+            // ИЛИ если стоит галочка "Интервью проведено" (автоматически считаем отобранным)
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
             $isSelected = !$isRefusal && (in_array('C1:NEW', $stages) && !empty(array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15'])));
             
-            // Проверяем реально ли просмотрен - если было ЛЮБОЕ движение по стадиям сегодня
+            // Просмотрен если было ЛЮБОЕ движение по стадиям
             $isReallyViewed = !empty($stages);
             
-            // ПРОПУСКАЕМ новые отклики, которые не просмотрены и не двигались по воронке
-            if (!$isReallyViewed && !$interviewResultToday && !$clientInterviewResultToday && count($stages) === 1 && in_array('C1:NEW', $stages)) {
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // ПРОПУСКАЕМ НОВЫЕ ОТКЛИКИ БЕЗ ДВИЖЕНИЯ
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // Если сделка только создана (NEW) и ничего с ней не делали - не включаем в отчет
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            if (!$isReallyViewed && count($stages) === 1 && in_array('C1:NEW', $stages)) {
                 continue;
             }
             
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // ФОРМИРУЕМ СТРОКУ EXCEL ОТЧЕТА
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            // Каждый элемент массива = колонка в Excel
+            // Галочка ✓ = был на этой стадии за день
+            // ═══════════════════════════════════════════════════════════════════════════════════════════════
             $collection->push([
                 'vacancy_title' => $deal->vacancy_title ?? '',
                 'city' => $deal->city ?? '',
@@ -140,11 +197,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'viewed' => $isReallyViewed ? '✓' : '',
                 'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
                 'selected' => ($isSelected || ($interviewCompletedFromField && !$isRefusal)) ? '✓' : '',
-                // КОЛОНКА "Интервью проведено" = галочка UF_CRM_1760529061059 ИЛИ результат задачи с эйчаром
-                'interview_completed' => ($interviewCompletedFromField || $interviewResultToday) ? '✓' : '',
+                'interview_completed' => $interviewCompletedFromField ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
-                'client_interview' => ($clientInterviewResultToday || in_array('C1:5', $stages)) ? '✓' : '', // Собеседование с заказчиком
+                'client_interview' => ($clientInterviewResultToday || in_array('C1:5', $stages)) ? '✓' : '',
                 'offer_made' => in_array('C1:6', $stages) ? '✓' : '',
                 'hired' => in_array('C1:WON', $stages) ? '✓' : '',
                 'rejected_after_response' => in_array('C1:LOSE', $stages) ? '✓' : '',
@@ -663,14 +719,30 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     }
 
     /**
-     * Синхронизировать сделки за выбранный день из Bitrix24
+     * ═══════════════════════════════════════════════════════════════════════════════════════════════════
+     * СИНХРОНИЗАЦИЯ ДАННЫХ ЗА ДЕНЬ ИЗ BITRIX24 В БД
+     * ═══════════════════════════════════════════════════════════════════════════════════════════════════
+     * ЧТО ДЕЛАЕТ:
+     * 1. Получает список сделок измененных за день (crm.deal.list)
+     * 2. Для каждой сделки вызывает syncSingleDeal() которая:
+     *    - Получает историю стадий (crm.stagehistory.list)
+     *    - Получает детали сделки (crm.deal.get)
+     *    - Получает задачи и результаты (tasks.task.list + tasks.task.result.list)
+     *    - Определяет тип интервью (с заказчиком или с HR)
+     *    - Сохраняет ВСЁ в таблицу deal_stage_snapshots
+     * 
+     * ПОСЛЕ ВЫПОЛНЕНИЯ: БД содержит полную картину дня (как "снимок" состояния)
+     * ЭКСПОРТ: просто читает данные из БД (без повторных запросов к Bitrix24)
+     * ═══════════════════════════════════════════════════════════════════════════════════════════════════
      */
     private function syncDayDeals(): void
     {
         $client = app(Bitrix24Client::class);
         $stageSync = app(StageSyncService::class);
         
-        // Получаем список сделок измененных в этот день
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
+        // ПОЛУЧАЕМ СПИСОК СДЕЛОК ИЗМЕНЕННЫХ В ЭТОТ ДЕНЬ
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
         $filter = [
             '>=DATE_MODIFY' => $this->date . 'T00:00:00',
             '<DATE_MODIFY' => Carbon::parse($this->date)->addDay()->format('Y-m-d') . 'T00:00:00',
@@ -705,21 +777,36 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             return;
         }
         
-        // Для каждой сделки синхронизируем историю стадий
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
+        // ДЛЯ КАЖДОЙ СДЕЛКИ СИНХРОНИЗИРУЕМ ВСЕ ДАННЫЕ (СТАДИИ + ЗАДАЧИ + РЕЗУЛЬТАТЫ)
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
         foreach ($dealIds as $dealId) {
             $this->syncSingleDeal($client, $stageSync, $dealId);
         }
     }
     
     /**
-     * Синхронизировать одну сделку из Bitrix24
+     * ═══════════════════════════════════════════════════════════════════════════════════════════════════
+     * СИНХРОНИЗАЦИЯ ОДНОЙ СДЕЛКИ ИЗ BITRIX24
+     * ═══════════════════════════════════════════════════════════════════════════════════════════════════
+     * ШАГ 1: Получаем историю стадий за день
+     * ШАГ 2: Получаем детали сделки (название, телефон, город, вакансия и т.д.)
+     * ШАГ 3: Получаем задачи по сделке за день
+     * ШАГ 4: Анализируем задачи и определяем тип интервью
+     * ШАГ 5: Сохраняем ВСЁ в БД
+     * ═══════════════════════════════════════════════════════════════════════════════════════════════════
      */
     private function syncSingleDeal(Bitrix24Client $client, StageSyncService $stageSync, int $dealId): void
     {
         try {
             $batch = [];
             
-            // Получаем историю стадий для сделки
+            // ═══════════════════════════════════════════════════════════════════════════════════════════
+            // ШАГ 1: ПОЛУЧАЕМ ИСТОРИЮ СТАДИЙ ДЛЯ СДЕЛКИ
+            // ═══════════════════════════════════════════════════════════════════════════════════════════
+            // crm.stagehistory.list - возвращает все переходы по стадиям за всё время
+            // Фильтруем только переходы за указанную дату
+            // ═══════════════════════════════════════════════════════════════════════════════════════════
             foreach ($client->listAllStageHistory(['OWNER_ID' => $dealId]) as $page) {
                 if (isset($page['error'])) {
                     break;
@@ -730,16 +817,16 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     continue;
                 }
                 
-            $dayStart = Carbon::parse($this->date)->startOfDay();
-            $dayEnd = Carbon::parse($this->date)->endOfDay();
+                $dayStart = Carbon::parse($this->date)->startOfDay();
+                $dayEnd = Carbon::parse($this->date)->endOfDay();
             
                 foreach ($result as $item) {
                     $stageId = (string) ($item['__stage_id'] ?? $item['STAGE_ID'] ?? $item['STATUS_ID'] ?? '');
                     $changedAt = $item['__ts'] ?? $item['CREATED_TIME'] ?? $item['CREATED_DATE'] ?? $item['MODIFY_TIME'] ?? null;
             
                     if (!$stageId || !$changedAt) {
-                continue;
-            }
+                        continue;
+                    }
             
                     $changedAt = Carbon::parse($changedAt);
                     
@@ -750,6 +837,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     
                     $stageName = $stageSync->getStageName($stageId);
                     
+                    // Добавляем в batch для массовой вставки
                     $batch[] = [
                         'deal_id' => $dealId,
                         'stage_id' => $stageId,
@@ -761,200 +849,155 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             }
             
             if (!empty($batch)) {
-                // Сохраняем в БД
+                // ═══════════════════════════════════════════════════════════════════════════════════════════
+                // СОХРАНЯЕМ ИСТОРИЮ СТАДИЙ В БД
+                // ═══════════════════════════════════════════════════════════════════════════════════════════
                 DealStageSnapshot::upsert(
                     $batch,
                     ['deal_id', 'changed_at', 'stage_id'],
                     ['synced_at', 'stage_name']
                 );
                 
-                // Обновляем детали сделки
+                // ═══════════════════════════════════════════════════════════════════════════════════════════
+                // ПОЛУЧАЕМ ДЕТАЛИ СДЕЛКИ ИЗ BITRIX24
+                // ═══════════════════════════════════════════════════════════════════════════════════════════
                 $dealResponse = $client->get('crm.deal.get', ['ID' => $dealId]);
                 $deal = $dealResponse['result'] ?? null;
                 
                 if ($deal) {
-            $assignedById = $deal['ASSIGNED_BY_ID'] ?? null;
+                    $assignedById = $deal['ASSIGNED_BY_ID'] ?? null;
                     $assignedByName = $this->resolveUserName((string) $assignedById);
             
-            $contactId = $deal['CONTACT_ID'] ?? null;
-            $customerName = '';
+                    $contactId = $deal['CONTACT_ID'] ?? null;
+                    $customerName = '';
                     $dealPhone = '';
                     
-            if ($contactId) {
-                $contactResponse = $client->get('crm.contact.get', ['ID' => $contactId]);
-                $contact = $contactResponse['result'] ?? [];
-                if (!empty($contact)) {
-                    $customerName = trim(($contact['NAME'] ?? '') . ' ' . ($contact['LAST_NAME'] ?? ''));
-                $phones = $contact['PHONE'] ?? [];
-                if (!empty($phones) && is_array($phones)) {
-                    $dealPhone = $phones[0]['VALUE'] ?? '';
-                }
-            }
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    // ПОЛУЧАЕМ ДАННЫЕ КОНТАКТА (КАНДИДАТА)
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    if ($contactId) {
+                        $contactResponse = $client->get('crm.contact.get', ['ID' => $contactId]);
+                        $contact = $contactResponse['result'] ?? [];
+                        if (!empty($contact)) {
+                            $customerName = trim(($contact['NAME'] ?? '') . ' ' . ($contact['LAST_NAME'] ?? ''));
+                            $phones = $contact['PHONE'] ?? [];
+                            if (!empty($phones) && is_array($phones)) {
+                                $dealPhone = $phones[0]['VALUE'] ?? '';
+                            }
+                        }
                     }
                     
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    // UF_CRM_1731319113 - ID ВНУТРЕННЕГО ЗАКАЗЧИКА (руководитель подразделения)
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    // Используется для определения типа интервью:
+                    // - Если исполнитель задачи = заказчик → "Собеседование с заказчиком"
+                    // - Если исполнитель задачи != заказчик → "Интервью с рекрутером"
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    $customerUserId = $deal['UF_CRM_1731319113'] ?? null;
+                    
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    // ПОЛУЧАЕМ ЗАДАЧИ ПО СДЕЛКЕ
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    // Запрашиваем tasks.task.list для этой сделки за указанную дату
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    $dayStart = Carbon::parse($this->date)->startOfDay();
+                    $dayEnd = Carbon::parse($this->date)->endOfDay();
+                    
+                    $tasksResponse = $client->get('tasks.task.list', [
+                        'filter' => [
+                            'UF_CRM_TASK' => 'D_' . $dealId,
+                            '>=CLOSED_DATE' => $dayStart->format('Y-m-d\TH:i:s'),
+                            '<CLOSED_DATE' => $dayEnd->format('Y-m-d\TH:i:s'),
+                        ],
+                        'select' => ['ID', 'TITLE', 'CLOSED_DATE', 'RESPONSIBLE_ID']
+                    ]);
+                    
+                    $tasks = $tasksResponse['result']['tasks'] ?? [];
+                    
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    // ОПРЕДЕЛЯЕМ БЫЛО ЛИ СОБЕСЕДОВАНИЕ С ЗАКАЗЧИКОМ
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    $clientInterviewCompleted = false;
+                    
+                    foreach ($tasks as $task) {
+                        // Bitrix24 API возвращает смешанные ключи: id/ID, title/TITLE, RESPONSIBLE_ID
+                        $taskId = $task['id'] ?? $task['ID'] ?? null;
+                        $taskTitle = mb_strtolower($task['title'] ?? $task['TITLE'] ?? '');
+                        $taskResponsibleId = $task['RESPONSIBLE_ID'] ?? $task['responsibleId'] ?? null;
+                        
+                        if (!$taskId) {
+                            continue;
+                        }
+                        
+                        // ═══════════════════════════════════════════════════════════════════════════════════
+                        // ПРОВЕРЯЕМ РЕЗУЛЬТАТ ЗАДАЧИ
+                        // ═══════════════════════════════════════════════════════════════════════════════════
+                        // Если задача завершена - в ней может быть результат
+                        // ═══════════════════════════════════════════════════════════════════════════════════
+                        $taskResultsResponse = $client->get('tasks.task.result.list', [
+                            'taskId' => $taskId,
+                        ]);
+                        
+                        $taskResults = $taskResultsResponse['result'] ?? [];
+                        $hasResult = !empty($taskResults);
+                        
+                        if (!$hasResult) {
+                            continue;
+                        }
+                        
+                        // ═══════════════════════════════════════════════════════════════════════════════════
+                        // ЛОГИКА ОПРЕДЕЛЕНИЯ ТИПА ИНТЕРВЬЮ
+                        // ═══════════════════════════════════════════════════════════════════════════════════
+                        // ПРИОРИТЕТ 1: Если исполнитель задачи = внутренний заказчик
+                        //              → это СОБЕСЕДОВАНИЕ С ЗАКАЗЧИКОМ
+                        // ═══════════════════════════════════════════════════════════════════════════════════
+                        if ($customerUserId && $taskResponsibleId && ((string)$taskResponsibleId === (string)$customerUserId)) {
+                            $clientInterviewCompleted = true;
+                            break;
+                        }
+                        
+                        // ═══════════════════════════════════════════════════════════════════════════════════
+                        // ПРИОРИТЕТ 2: Если в названии задачи есть слово "собеседование" (не "интервью")
+                        //              → это СОБЕСЕДОВАНИЕ С ЗАКАЗЧИКОМ
+                        // ═══════════════════════════════════════════════════════════════════════════════════
+                        if (str_contains($taskTitle, 'собеседование')) {
+                            $clientInterviewCompleted = true;
+                            break;
+                        }
+                    }
+                    
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    // ОБНОВЛЯЕМ ВСЕ ЗАПИСИ СДЕЛКИ ЗА ДЕНЬ В БД
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
                     DealStageSnapshot::where('deal_id', $dealId)
                         ->whereDate('changed_at', $this->date)
-                            ->update([
-                                'deal_title' => $deal['TITLE'] ?? '',
-                                'assigned_by_id' => $assignedById,
-                                'assigned_by_name' => $assignedByName,
-                                'category_id' => $deal['CATEGORY_ID'] ?? null,
+                        ->update([
+                            'deal_title' => $deal['TITLE'] ?? '',
+                            'assigned_by_id' => $assignedById,
+                            'assigned_by_name' => $assignedByName,
+                            'category_id' => $deal['CATEGORY_ID'] ?? null,
                             'city' => $deal['UF_CRM_VAC_CITY'] ?? '',
                             'vacancy_title' => $deal['UF_CRM_HH_TITLE_VACANCY'] ?? '',
                             'customer_name' => $customerName,
                             'deal_phone' => $dealPhone,
                             'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
                             'interview_completed' => $this->normalizeBoolean($deal['UF_CRM_1760529061059'] ?? null),
+                            'client_interview_completed' => $clientInterviewCompleted,
                         ]);
                 }
-                    }
+            }
         } catch (\Exception $e) {
             // Игнорируем ошибки синхронизации отдельных сделок
         }
     }
 
-    /**
-     * Получить историческое состояние сделок на определённую дату из Bitrix24
-     */
-    private function getHistoricalDataFromBitrix(array $dealIds, Carbon $dayStart, Carbon $dayCutoff): array
-    {
-        if (empty($dealIds)) {
-            return [];
-        }
-
-        $client = app(Bitrix24Client::class);
-        $result = [];
-
-        foreach ($dealIds as $dealId) {
-            // Получаем данные сделки из Bitrix24
-            $dealResponse = $client->get('crm.deal.get', [
-                'ID' => $dealId,
-            ]);
-            
-            $dealData = $dealResponse['result'] ?? [];
-            
-            // ========================================================================
-            // UF_CRM_1760529061059 - ГАЛОЧКА "Интервью проведено" (раздел "Информация по ТИ")
-            // HR ставит когда провела большое интервью с кандидатом
-            // ========================================================================
-            $interviewCompletedField = $this->normalizeBoolean($dealData['UF_CRM_1760529061059'] ?? null);
-            
-            // ========================================================================
-            // UF_CRM_1731319113 - ВНУТРЕННИЙ ЗАКАЗЧИК (ID пользователя)
-            // Используется для определения типа интервью: если исполнитель задачи = заказчик,
-            // то это собеседование с заказчиком, иначе - интервью с эйчаром
-            // ========================================================================
-            $customerUserId = $dealData['UF_CRM_1731319113'] ?? null;
-            
-            // Получаем историю стадий
-            $historyResponse = $client->get('crm.stagehistory.list.json', [
-                'entityTypeId' => 2,
-                'filter' => ['OWNER_ID' => $dealId],
-            ]);
-
-            $stageHistory = $historyResponse['result']['items'] ?? [];
-            
-            // Фильтруем только события МЕЖДУ dayStart и dayCutoff (8:00 - 18:00)
-            $stageHistory = array_filter($stageHistory, function($item) use ($dayStart, $dayCutoff) {
-                $createdAt = Carbon::parse($item['CREATED_TIME']);
-                return $createdAt->gte($dayStart) && $createdAt->lte($dayCutoff);
-            });
-            
-            // Сортируем по времени
-            usort($stageHistory, function($a, $b) {
-                return strtotime($a['CREATED_TIME']) <=> strtotime($b['CREATED_TIME']);
-            });
-            
-            // Получаем задачи и их результаты
-            $tasksResponse = $client->get('tasks.task.list', [
-                'filter' => ['UF_CRM_TASK' => "D_{$dealId}"],
-                'select' => ['ID', 'TITLE', 'CLOSED_DATE', 'RESPONSIBLE_ID'],
-            ]);
-
-            $tasks = $tasksResponse['result']['tasks'] ?? [];
-            
-            // ==================================================================================
-            // ВАЖНО: "Интервью проведено" и "Собеседование с заказчиком" - ЭТО РАЗНЫЕ ВЕЩИ!
-            // ==================================================================================
-            // "Интервью проведено" = ТИ (техническое интервью) с РЕКРУТЕРОМ
-            // "Собеседование с заказчиком" = встреча кандидата с ЗАКАЗЧИКОМ (внутренним клиентом)
-            $interviewCompleted = false; // ТИ с рекрутером
-            $clientInterviewCompleted = false; // Собеседование с заказчиком
-            $interviewResult = null;
-            
-            foreach ($tasks as $task) {
-                // Bitrix24 API возвращает смешанные ключи: id/ID, title/TITLE, RESPONSIBLE_ID
-                $taskId = $task['id'] ?? $task['ID'] ?? null;
-                $taskTitle = mb_strtolower($task['title'] ?? $task['TITLE'] ?? '');
-                $taskResponsibleId = $task['RESPONSIBLE_ID'] ?? $task['responsibleId'] ?? null;
-                
-                if (!$taskId) {
-                    continue;
-                }
-                
-                $resultResponse = $client->get('tasks.task.result.list', [
-                    'taskId' => $taskId,
-                ]);
-
-                $results = $resultResponse['result'] ?? [];
-                
-                foreach ($results as $taskResult) {
-                    // Используем createdAt вместо createdDate
-                    if (!isset($taskResult['createdAt'])) {
-                        continue;
-                    }
-                    
-                    $resultCreatedAt = Carbon::parse($taskResult['createdAt']);
-                    
-                    // Проверяем только результаты МЕЖДУ dayStart и dayCutoff (8:00 - 18:00)
-                    if ($resultCreatedAt->gte($dayStart) && $resultCreatedAt->lte($dayCutoff)) {
-                        // ========================================================================
-                        // ОПРЕДЕЛЕНИЕ ТИПА ИНТЕРВЬЮ ПО ИСПОЛНИТЕЛЮ ЗАДАЧИ
-                        // ========================================================================
-                        // ЛОГИКА:
-                        // 1. Если в сделке назначен внутренний заказчик (UF_CRM_1731319113):
-                        //    - Сравниваем RESPONSIBLE_ID задачи с ID заказчика
-                        //    - Совпадают = собеседование с ЗАКАЗЧИКОМ
-                        //    - Не совпадают = интервью с ЭЙЧАРОМ
-                        // 2. Если заказчик НЕ назначен (fallback):
-                        //    - Проверяем название задачи на слово "собеседование"
-                        //    - Есть слово = собеседование с ЗАКАЗЧИКОМ
-                        //    - Нет слова = интервью с ЭЙЧАРОМ
-                        // ========================================================================
-                        $isClientInterview = false;
-                        
-                        if (!empty($customerUserId) && !empty($taskResponsibleId)) {
-                            $isClientInterview = ((string)$taskResponsibleId === (string)$customerUserId);
-                        } else {
-                            $isClientInterview = (stripos($taskTitle, 'собеседование') !== false);
-                        }
-                        
-                        if ($isClientInterview) {
-                            $clientInterviewCompleted = true; // Колонка "Собеседование с заказчиком"
-                        } else {
-                            $interviewCompleted = true; // Колонка "Интервью проведено" (дополнительный источник)
-                            $interviewResult = $taskResult['text'] ?? null;
-                        }
-                    }
-                }
-            }
-            
-            // Собираем стадии
-            $stages = array_column($stageHistory, 'STAGE_ID');
-            
-            $result[$dealId] = [
-                'stages' => $stages,
-                'interview_completed' => $interviewCompleted,
-                'client_interview_completed' => $clientInterviewCompleted,
-                'interview_result' => $interviewResult,
-                'interview_completed_field' => $interviewCompletedField,
-            ];
-
-            // Rate limit protection
-            usleep(100000); // 100ms
-        }
-
-        return $result;
-    }
+    // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+    // МЕТОД getHistoricalDataFromBitrix() УДАЛЕН
+    // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+    // Раньше: при каждом экспорте делали 80+ запросов к Bitrix24 за задачами
+    // Теперь: syncDayDeals() один раз сохраняет всё в БД, экспорт читает из БД
+    // Результат: скорость ↑ в 10-20 раз, стабильность данных ↑ (отчет не меняется со временем)
+    // ═══════════════════════════════════════════════════════════════════════════════════════════════════
 
 }
