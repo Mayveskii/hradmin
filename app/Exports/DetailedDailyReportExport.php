@@ -136,7 +136,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'interview_completed' => $interviewResultToday ? '✓' : '', // ТИ с рекрутером
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
-                'client_interview' => ($clientInterviewResultToday || $interviewCompletedFromField || in_array('C1:5', $stages)) ? '✓' : '', // Собеседование с заказчиком
+                'client_interview' => ($clientInterviewResultToday || in_array('C1:5', $stages)) ? '✓' : '', // Собеседование с заказчиком
                 'offer_made' => in_array('C1:6', $stages) ? '✓' : '',
                 'hired' => in_array('C1:WON', $stages) ? '✓' : '',
                 'rejected_after_response' => in_array('C1:LOSE', $stages) ? '✓' : '',
@@ -825,6 +825,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             
             $dealData = $dealResponse['result'] ?? [];
             $interviewCompletedField = $this->normalizeBoolean($dealData['UF_CRM_1760529061059'] ?? null);
+            $customerUserId = $dealData['UF_CRM_1731319113'] ?? null; // Внутренний заказчик
             
             // Получаем историю стадий
             $historyResponse = $client->get('crm.stagehistory.list.json', [
@@ -848,7 +849,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // Получаем задачи и их результаты
             $tasksResponse = $client->get('tasks.task.list', [
                 'filter' => ['UF_CRM_TASK' => "D_{$dealId}"],
-                'select' => ['ID', 'TITLE', 'CLOSED_DATE'],
+                'select' => ['ID', 'TITLE', 'CLOSED_DATE', 'RESPONSIBLE_ID'],
             ]);
 
             $tasks = $tasksResponse['result']['tasks'] ?? [];
@@ -865,6 +866,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             foreach ($tasks as $task) {
                 $taskId = $task['id'];
                 $taskTitle = mb_strtolower($task['title'] ?? '');
+                $taskResponsibleId = $task['responsibleId'] ?? null;
                 
                 $resultResponse = $client->get('tasks.task.result.list', [
                     'taskId' => $taskId,
@@ -882,8 +884,18 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     
                     // Проверяем только результаты МЕЖДУ dayStart и dayCutoff (8:00 - 18:00)
                     if ($resultCreatedAt->gte($dayStart) && $resultCreatedAt->lte($dayCutoff)) {
-                        // Различаем по названию задачи
-                        if (stripos($taskTitle, 'собеседование') !== false) {
+                        // Определяем тип интервью по исполнителю задачи
+                        $isClientInterview = false;
+                        
+                        if (!empty($customerUserId) && !empty($taskResponsibleId)) {
+                            // Если заказчик назначен, сравниваем ID
+                            $isClientInterview = ((string)$taskResponsibleId === (string)$customerUserId);
+                        } else {
+                            // Fallback: проверяем по названию задачи
+                            $isClientInterview = (stripos($taskTitle, 'собеседование') !== false);
+                        }
+                        
+                        if ($isClientInterview) {
                             // Это собеседование с ЗАКАЗЧИКОМ
                             $clientInterviewCompleted = true;
                         } else {
