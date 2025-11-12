@@ -68,7 +68,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // Сохраняем ВСЁ в таблицу deal_stage_snapshots
             // После этого БД содержит ПОЛНУЮ зафиксированную картину дня
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
-            $this->syncDayDeals();
+        $this->syncDayDeals();
         }
         
         // ═══════════════════════════════════════════════════════════════════════════════════════════════════
@@ -831,16 +831,16 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     continue;
                 }
                 
-                $dayStart = Carbon::parse($this->date)->startOfDay();
-                $dayEnd = Carbon::parse($this->date)->endOfDay();
+            $dayStart = Carbon::parse($this->date)->startOfDay();
+            $dayEnd = Carbon::parse($this->date)->endOfDay();
             
                 foreach ($result as $item) {
                     $stageId = (string) ($item['__stage_id'] ?? $item['STAGE_ID'] ?? $item['STATUS_ID'] ?? '');
                     $changedAt = $item['__ts'] ?? $item['CREATED_TIME'] ?? $item['CREATED_DATE'] ?? $item['MODIFY_TIME'] ?? null;
             
                     if (!$stageId || !$changedAt) {
-                        continue;
-                    }
+                continue;
+            }
             
                     $changedAt = Carbon::parse($changedAt);
                     
@@ -879,26 +879,24 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 $deal = $dealResponse['result'] ?? null;
                 
                 if ($deal) {
-                    $assignedById = $deal['ASSIGNED_BY_ID'] ?? null;
+            $assignedById = $deal['ASSIGNED_BY_ID'] ?? null;
                     $assignedByName = $this->resolveUserName((string) $assignedById);
             
-                    $contactId = $deal['CONTACT_ID'] ?? null;
-                    $customerName = '';
+            $contactId = $deal['CONTACT_ID'] ?? null;
                     $dealPhone = '';
                     
                     // ═══════════════════════════════════════════════════════════════════════════════════════
                     // ПОЛУЧАЕМ ДАННЫЕ КОНТАКТА (КАНДИДАТА)
                     // ═══════════════════════════════════════════════════════════════════════════════════════
-                    if ($contactId) {
-                        $contactResponse = $client->get('crm.contact.get', ['ID' => $contactId]);
-                        $contact = $contactResponse['result'] ?? [];
-                        if (!empty($contact)) {
-                            $customerName = trim(($contact['NAME'] ?? '') . ' ' . ($contact['LAST_NAME'] ?? ''));
-                            $phones = $contact['PHONE'] ?? [];
-                            if (!empty($phones) && is_array($phones)) {
-                                $dealPhone = $phones[0]['VALUE'] ?? '';
-                            }
-                        }
+            if ($contactId) {
+                $contactResponse = $client->get('crm.contact.get', ['ID' => $contactId]);
+                $contact = $contactResponse['result'] ?? [];
+                if (!empty($contact)) {
+                $phones = $contact['PHONE'] ?? [];
+                if (!empty($phones) && is_array($phones)) {
+                    $dealPhone = $phones[0]['VALUE'] ?? '';
+                }
+            }
                     }
                     
                     // ═══════════════════════════════════════════════════════════════════════════════════════
@@ -909,7 +907,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     // - Если исполнитель задачи != заказчик → "Интервью с рекрутером"
                     // ═══════════════════════════════════════════════════════════════════════════════════════
                     $customerUserId = $deal['UF_CRM_1731319113'] ?? null;
-                    
+                    $customerName = $customerUserId ? $this->resolveUserName((string) $customerUserId) : '';
+            
                     // ═══════════════════════════════════════════════════════════════════════════════════════
                     // ПОЛУЧАЕМ ЗАДАЧИ ПО СДЕЛКЕ
                     // ═══════════════════════════════════════════════════════════════════════════════════════
@@ -918,28 +917,28 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     $dayStart = Carbon::parse($this->date)->startOfDay();
                     $dayEnd = Carbon::parse($this->date)->endOfDay();
                     
-                    $tasksResponse = $client->get('tasks.task.list', [
+            $tasksResponse = $client->get('tasks.task.list', [
                         'filter' => [
                             'UF_CRM_TASK' => 'D_' . $dealId,
                             '>=CLOSED_DATE' => $dayStart->format('Y-m-d\TH:i:s'),
                             '<CLOSED_DATE' => $dayEnd->format('Y-m-d\TH:i:s'),
                         ],
                         'select' => ['ID', 'TITLE', 'CLOSED_DATE', 'RESPONSIBLE_ID']
-                    ]);
-                    
-                    $tasks = $tasksResponse['result']['tasks'] ?? [];
-                    
+            ]);
+
+            $tasks = $tasksResponse['result']['tasks'] ?? [];
+            
                     // ═══════════════════════════════════════════════════════════════════════════════════════
                     // ОПРЕДЕЛЯЕМ БЫЛО ЛИ СОБЕСЕДОВАНИЕ С ЗАКАЗЧИКОМ
                     // ═══════════════════════════════════════════════════════════════════════════════════════
                     $clientInterviewCompleted = false;
-                    
-                    foreach ($tasks as $task) {
+            
+            foreach ($tasks as $task) {
                         // Bitrix24 API возвращает смешанные ключи: id/ID, title/TITLE, RESPONSIBLE_ID
                         $taskId = $task['id'] ?? $task['ID'] ?? null;
                         $taskTitle = mb_strtolower($task['title'] ?? $task['TITLE'] ?? '');
                         $taskResponsibleId = $task['RESPONSIBLE_ID'] ?? $task['responsibleId'] ?? null;
-                        
+                
                         if (!$taskId) {
                             continue;
                         }
@@ -950,16 +949,16 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                         // Если задача завершена - в ней может быть результат
                         // ═══════════════════════════════════════════════════════════════════════════════════
                         $taskResultsResponse = $client->get('tasks.task.result.list', [
-                            'taskId' => $taskId,
-                        ]);
-                        
+                    'taskId' => $taskId,
+                ]);
+
                         $taskResults = $taskResultsResponse['result'] ?? [];
                         $hasResult = !empty($taskResults);
-                        
+                
                         if (!$hasResult) {
-                            continue;
-                        }
-                        
+                        continue;
+                    }
+                    
                         // ═══════════════════════════════════════════════════════════════════════════════════
                         // ЛОГИКА ОПРЕДЕЛЕНИЯ ТИПА ИНТЕРВЬЮ
                         // ═══════════════════════════════════════════════════════════════════════════════════
