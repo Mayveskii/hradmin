@@ -883,9 +883,14 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             $interviewResult = null;
             
             foreach ($tasks as $task) {
-                $taskId = $task['id'];
-                $taskTitle = mb_strtolower($task['title'] ?? '');
-                $taskResponsibleId = $task['responsibleId'] ?? null;
+                // Bitrix24 API возвращает смешанные ключи: id/ID, title/TITLE, RESPONSIBLE_ID
+                $taskId = $task['id'] ?? $task['ID'] ?? null;
+                $taskTitle = mb_strtolower($task['title'] ?? $task['TITLE'] ?? '');
+                $taskResponsibleId = $task['RESPONSIBLE_ID'] ?? $task['responsibleId'] ?? null;
+                
+                if (!$taskId) {
+                    continue;
+                }
                 
                 $resultResponse = $client->get('tasks.task.result.list', [
                     'taskId' => $taskId,
