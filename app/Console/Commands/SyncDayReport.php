@@ -63,32 +63,45 @@ class SyncDayReport extends Command
         // ═══════════════════════════════════════════════════════════════════════════════════════════════
         // ШАГ 2: ПОЛУЧАЕМ ВСЕ СДЕЛКИ ЗА ДЕНЬ ИЗ BITRIX24
         // ═══════════════════════════════════════════════════════════════════════════════════════════════
-        // Запрашиваем историю стадий за день и собираем уникальные ID сделок
+        // Запрашиваем сделки измененные в этот день через DATE_MODIFY (как в syncDayDeals)
         // ═══════════════════════════════════════════════════════════════════════════════════════════════
         $this->info("\n[2/3] Получение списка сделок за {$date} из Bitrix24...");
         
         $client = app(Bitrix24Client::class);
-        $dayStart = Carbon::parse($date)->startOfDay();
-        $dayEnd = Carbon::parse($date)->endOfDay();
+        $nextDay = Carbon::parse($date)->addDay()->format('Y-m-d');
+        
+        $filter = [
+            '>=DATE_MODIFY' => $date . 'T00:00:00',
+            '<DATE_MODIFY' => $nextDay . 'T00:00:00',
+        ];
         
         $dealIds = [];
+        $start = 0;
         
-        // Получаем историю стадий за день
-        foreach ($client->listAllStageHistory([
-            '>=CREATED_TIME' => $dayStart->toIso8601String(),
-            '<CREATED_TIME' => $dayEnd->toIso8601String(),
-        ]) as $page) {
-            if (isset($page['error'])) {
-                $this->error("Ошибка API Bitrix24: " . json_encode($page));
+        do {
+            $response = $client->get('crm.deal.list', [
+                'filter' => $filter,
+                'select' => ['ID'],
+                'start' => $start,
+            ]);
+            
+            if (isset($response['error'])) {
+                $this->error("Ошибка API Bitrix24: " . json_encode($response));
                 return 1;
             }
             
-            foreach ($page['result']['items'] ?? [] as $item) {
-                $dealIds[$item['OWNER_ID']] = true;
+            $items = $response['result'] ?? [];
+            if (empty($items)) {
+                break;
             }
-        }
+            
+            foreach ($items as $item) {
+                $dealIds[] = (int) $item['ID'];
+            }
+            
+            $start += 50;
+        } while (count($items) === 50);
         
-        $dealIds = array_keys($dealIds);
         $this->info("✓ Найдено сделок с активностью за день: " . count($dealIds));
 
         if (empty($dealIds)) {
