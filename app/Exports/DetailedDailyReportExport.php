@@ -95,9 +95,16 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             
             // Используем исторические данные из Bitrix24
             $stages = $dealHistoricalState['stages'];
+            
+            // ========================================================================
+            // UF_CRM_1760529061059 - ГАЛОЧКА "Интервью проведено" из раздела "Информация по ТИ"
+            // HR ставит эту галочку когда провела РЕАЛЬНОЕ БОЛЬШОЕ интервью с кандидатом
+            // Это основной источник для колонки "Интервью проведено" в отчёте
+            // ========================================================================
             $interviewCompletedFromField = $dealHistoricalState['interview_completed_field'];
-            $interviewResultToday = $dealHistoricalState['interview_completed']; // ТИ с рекрутером
-            $clientInterviewResultToday = $dealHistoricalState['client_interview_completed']; // Собеседование с заказчиком
+            
+            $interviewResultToday = $dealHistoricalState['interview_completed']; // ТИ с рекрутером (из результатов задач)
+            $clientInterviewResultToday = $dealHistoricalState['client_interview_completed']; // Собеседование с заказчиком (из результатов задач)
             
             $isColdSearch = empty($deal->deal_title) || str_starts_with($deal->deal_title, 'Сделка #');
             
@@ -133,7 +140,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'viewed' => $isReallyViewed ? '✓' : '',
                 'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
                 'selected' => ($isSelected || ($interviewCompletedFromField && !$isRefusal)) ? '✓' : '',
-                'interview_completed' => $interviewResultToday ? '✓' : '', // ТИ с рекрутером
+                // КОЛОНКА "Интервью проведено" = галочка UF_CRM_1760529061059 ИЛИ результат задачи с эйчаром
+                'interview_completed' => ($interviewCompletedFromField || $interviewResultToday) ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
                 'client_interview' => ($clientInterviewResultToday || in_array('C1:5', $stages)) ? '✓' : '', // Собеседование с заказчиком
@@ -818,14 +826,25 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         $result = [];
 
         foreach ($dealIds as $dealId) {
-            // Получаем данные сделки из Bitrix24 (включая поле "Интервью проведено")
+            // Получаем данные сделки из Bitrix24
             $dealResponse = $client->get('crm.deal.get', [
                 'ID' => $dealId,
             ]);
             
             $dealData = $dealResponse['result'] ?? [];
+            
+            // ========================================================================
+            // UF_CRM_1760529061059 - ГАЛОЧКА "Интервью проведено" (раздел "Информация по ТИ")
+            // HR ставит когда провела большое интервью с кандидатом
+            // ========================================================================
             $interviewCompletedField = $this->normalizeBoolean($dealData['UF_CRM_1760529061059'] ?? null);
-            $customerUserId = $dealData['UF_CRM_1731319113'] ?? null; // Внутренний заказчик
+            
+            // ========================================================================
+            // UF_CRM_1731319113 - ВНУТРЕННИЙ ЗАКАЗЧИК (ID пользователя)
+            // Используется для определения типа интервью: если исполнитель задачи = заказчик,
+            // то это собеседование с заказчиком, иначе - интервью с эйчаром
+            // ========================================================================
+            $customerUserId = $dealData['UF_CRM_1731319113'] ?? null;
             
             // Получаем историю стадий
             $historyResponse = $client->get('crm.stagehistory.list.json', [
@@ -845,7 +864,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             usort($stageHistory, function($a, $b) {
                 return strtotime($a['CREATED_TIME']) <=> strtotime($b['CREATED_TIME']);
             });
-
+            
             // Получаем задачи и их результаты
             $tasksResponse = $client->get('tasks.task.list', [
                 'filter' => ['UF_CRM_TASK' => "D_{$dealId}"],
@@ -862,7 +881,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             $interviewCompleted = false; // ТИ с рекрутером
             $clientInterviewCompleted = false; // Собеседование с заказчиком
             $interviewResult = null;
-
+            
             foreach ($tasks as $task) {
                 $taskId = $task['id'];
                 $taskTitle = mb_strtolower($task['title'] ?? '');
@@ -884,32 +903,40 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     
                     // Проверяем только результаты МЕЖДУ dayStart и dayCutoff (8:00 - 18:00)
                     if ($resultCreatedAt->gte($dayStart) && $resultCreatedAt->lte($dayCutoff)) {
-                        // Определяем тип интервью по исполнителю задачи
+                        // ========================================================================
+                        // ОПРЕДЕЛЕНИЕ ТИПА ИНТЕРВЬЮ ПО ИСПОЛНИТЕЛЮ ЗАДАЧИ
+                        // ========================================================================
+                        // ЛОГИКА:
+                        // 1. Если в сделке назначен внутренний заказчик (UF_CRM_1731319113):
+                        //    - Сравниваем RESPONSIBLE_ID задачи с ID заказчика
+                        //    - Совпадают = собеседование с ЗАКАЗЧИКОМ
+                        //    - Не совпадают = интервью с ЭЙЧАРОМ
+                        // 2. Если заказчик НЕ назначен (fallback):
+                        //    - Проверяем название задачи на слово "собеседование"
+                        //    - Есть слово = собеседование с ЗАКАЗЧИКОМ
+                        //    - Нет слова = интервью с ЭЙЧАРОМ
+                        // ========================================================================
                         $isClientInterview = false;
                         
                         if (!empty($customerUserId) && !empty($taskResponsibleId)) {
-                            // Если заказчик назначен, сравниваем ID
                             $isClientInterview = ((string)$taskResponsibleId === (string)$customerUserId);
                         } else {
-                            // Fallback: проверяем по названию задачи
                             $isClientInterview = (stripos($taskTitle, 'собеседование') !== false);
                         }
                         
                         if ($isClientInterview) {
-                            // Это собеседование с ЗАКАЗЧИКОМ
-                            $clientInterviewCompleted = true;
+                            $clientInterviewCompleted = true; // Колонка "Собеседование с заказчиком"
                         } else {
-                            // Это ТИ с рекрутером
-                            $interviewCompleted = true;
+                            $interviewCompleted = true; // Колонка "Интервью проведено" (дополнительный источник)
                             $interviewResult = $taskResult['text'] ?? null;
                         }
                     }
                 }
             }
-
+            
             // Собираем стадии
             $stages = array_column($stageHistory, 'STAGE_ID');
-
+            
             $result[$dealId] = [
                 'stages' => $stages,
                 'interview_completed' => $interviewCompleted,
