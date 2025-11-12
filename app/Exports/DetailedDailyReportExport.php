@@ -177,12 +177,12 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // ОПРЕДЕЛЯЕМ "ОТОБРАНО"
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             // Отобрано если:
-            // 1. НЕ отказ
-            // 2. Был на стадии NEW (новый отклик)
-            // 3. Перешел дальше (есть стадии кроме NEW и отказов)
-            // ИЛИ если стоит галочка "Интервью проведено" (автоматически считаем отобранным)
+            // 1. Интервью проведено = ДА (галочка UF_CRM_1760529061059)
+            // ИЛИ
+            // 2. За день был на стадии NEW И перешел на любую стадию (кроме отказа)
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
-            $isSelected = !$isRefusal && (in_array('C1:NEW', $stages) && !empty(array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:15'])));
+            $movedFromNew = in_array('C1:NEW', $stages) && count(array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:14', 'C1:15'])) > 0;
+            $isSelected = $interviewCompletedFromField || (!$isRefusal && $movedFromNew);
             
             // Просмотрен если было ЛЮБОЕ движение по стадиям
             $isReallyViewed = !empty($stages);
@@ -210,7 +210,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
                 'viewed' => $isReallyViewed ? '✓' : '',
                 'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
-                'selected' => ($isSelected || ($interviewCompletedFromField && !$isRefusal)) ? '✓' : '',
+                'selected' => $isSelected ? '✓' : '',
                 'interview_completed' => $interviewCompletedFromField ? '✓' : '',
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
                 'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
