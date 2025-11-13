@@ -192,12 +192,15 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // ОПРЕДЕЛЯЕМ "ОТОБРАНО"
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             // Отобрано если:
-            // 1. Интервью проведено = ДА (галочка UF_CRM_1760529061059)
+            // 1. Галочка "Отобрано" = ДА (uf_crm_selected = "Y" или true)
             // ИЛИ
-            // 2. За день был на стадии NEW И перешел на любую стадию (кроме отказа)
+            // 2. Интервью проведено = ДА (галочка UF_CRM_1760529061059)
+            // ИЛИ
+            // 3. За день был на стадии NEW И перешел на любую стадию (кроме отказа)
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
+            $ufSelected = $this->normalizeBoolean($deal->uf_crm_selected ?? null) || ($deal->uf_crm_selected === 'Y');
             $movedFromNew = in_array('C1:NEW', $stages) && count(array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:14', 'C1:15'])) > 0;
-            $isSelected = $interviewCompletedFromField || (!$isRefusal && $movedFromNew);
+            $isSelected = $ufSelected || $interviewCompletedFromField || (!$isRefusal && $movedFromNew);
             
             // Просмотрен если было ЛЮБОЕ движение по стадиям
             $isReallyViewed = !empty($stages);
