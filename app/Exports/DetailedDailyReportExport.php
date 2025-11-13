@@ -954,19 +954,32 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                         }
                         
                         // ═══════════════════════════════════════════════════════════════════════════════════
-                        // ПРОВЕРЯЕМ РЕЗУЛЬТАТ ЗАДАЧИ
+                        // ПРОВЕРЯЕМ РЕЗУЛЬТАТЫ ЗАДАЧИ
                         // ═══════════════════════════════════════════════════════════════════════════════════
-                        // Если задача завершена - в ней может быть результат
+                        // ВАЖНО: Проверяем НЕ просто наличие результата, а ДАТУ добавления результата
+                        // Результат должен быть добавлен ЗА ЭТОТ ДЕНЬ, иначе не считаем
                         // ═══════════════════════════════════════════════════════════════════════════════════
                         $taskResultsResponse = $client->get('tasks.task.result.list', [
                     'taskId' => $taskId,
                 ]);
 
                         $taskResults = $taskResultsResponse['result'] ?? [];
-                        $hasResult = !empty($taskResults);
+                        
+                        // Проверяем есть ли результат добавленный за этот день
+                        $hasResultToday = false;
+                        foreach ($taskResults as $result) {
+                            $createdDate = $result['createdDate'] ?? $result['CREATED_DATE'] ?? null;
+                            if ($createdDate) {
+                                $createdAt = Carbon::parse($createdDate);
+                                if ($createdAt->between($dayStart, $dayEnd)) {
+                                    $hasResultToday = true;
+                                    break;
+                                }
+                            }
+                        }
                 
-                        if (!$hasResult) {
-                        continue;
+                        if (!$hasResultToday) {
+                        continue; // Нет результата за этот день
                     }
                     
                         // ═══════════════════════════════════════════════════════════════════════════════════
