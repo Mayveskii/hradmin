@@ -149,10 +149,15 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             // Массив всех стадий через которые прошла сделка за день
             // Например: ['C1:NEW', 'C1:UC_549LAB', 'C1:1']
+            // 
+            // ВАЖНО: Исключаем "snapshot" записи с временем 00:00:00
+            // Это записи состояния на начало дня, созданные при синхронизации
+            // Они НЕ являются реальными переходами и могут содержать стадии из прошлых дней
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             $stages = DB::table('deal_stage_snapshots')
                 ->where('deal_id', $deal->deal_id)
                 ->whereDate('changed_at', $this->date)
+                ->whereRaw("EXTRACT(HOUR FROM changed_at) + EXTRACT(MINUTE FROM changed_at) + EXTRACT(SECOND FROM changed_at) > 0")
                 ->orderBy('changed_at', 'asc')
                 ->pluck('stage_id')
                 ->toArray();

@@ -258,3 +258,71 @@ php artisan app:sync-week-report 2025-11-11
 # Или вручную каждый день:
 php artisan app:sync-day-report 2025-11-11
 php artisan app:sync-day-report 2025-11-12
+
+## 🔧 Работа с сервером через SSH (Windows PowerShell)
+
+### Правильный формат SSH команд
+
+```bash
+# Простые команды
+ssh root@192.168.111.63 "команда"
+
+# Чтение .env
+ssh root@192.168.111.63 "cat /var/www/hr-filament-app/.env | grep DB_"
+
+# SQL запросы через psql (ОБЯЗАТЕЛЬНО одинарные кавычки снаружи)
+ssh root@192.168.111.63 'PGPASSWORD=admin123 psql -h 127.0.0.1 -p 5435 -U admin -d hr_analytics -t -c "SELECT * FROM table LIMIT 10;"'
+
+# Laravel Tinker (ОБЯЗАТЕЛЬНО двойные кавычки внутри)
+ssh root@192.168.111.63 "cd /var/www/hr-filament-app && php artisan tinker --execute='DB::table(\"users\")->count();'"
+```
+
+### Параметры подключения к БД (из .env)
+- **Host:** 127.0.0.1
+- **Port:** 5435
+- **Database:** hr_analytics
+- **User:** admin
+- **Password:** admin123
+
+### Примеры запросов для отладки
+
+```bash
+# Проверить записи для конкретной сделки
+ssh root@192.168.111.63 'PGPASSWORD=admin123 psql -h 127.0.0.1 -p 5435 -U admin -d hr_analytics -t -c "SELECT deal_id, stage_id, changed_at FROM deal_stage_snapshots WHERE deal_id = 12345 ORDER BY changed_at DESC LIMIT 20;"'
+
+# Проверить данные за конкретный день
+ssh root@192.168.111.63 'PGPASSWORD=admin123 psql -h 127.0.0.1 -p 5435 -U admin -d hr_analytics -t -c "SELECT COUNT(*) FROM deal_stage_snapshots WHERE DATE(changed_at) = '"'"'2025-11-14'"'"';"'
+
+# Через Tinker (поиск по названию)
+ssh root@192.168.111.63 "cd /var/www/hr-filament-app && php artisan tinker --execute='echo DB::table(\"deal_stage_snapshots\")->where(\"deal_title\", \"LIKE\", \"%Иванов%\")->value(\"deal_id\");'"
+```
+
+### ⚠️ ВАЖНО для Windows PowerShell
+- НЕ используйте `grep`, `awk`, `sed` после pipe `|` - они не работают в PowerShell
+- Используйте `"cat file | grep text"` внутри SSH команды (на стороне сервера)
+- Для экранирования одинарных кавычек в bash: `'"'"'`
+
+## 🐛 Известные особенности работы отчетов
+
+### Записи с временем 00:00:00 (snapshot на начало дня)
+
+**Что это:**
+При синхронизации, если сделка изменилась за день (DATE_MODIFY), но БЕЗ смены стадии (выполнена задача, обновлено поле, добавлен комментарий), создается "snapshot" запись с:
+- `stage_id` = текущая стадия сделки
+- `changed_at` = YYYY-MM-DD 00:00:00 (полночь)
+- `synced_at` = null
+
+**Зачем нужны:**
+Чтобы сделки с активностью (задачи, обновления полей) попали в отчет, даже если не было переходов стадий.
+
+**Проблема:**
+Эти записи НЕ являются реальными переходами. Если сделка вчера была в стадии C1:1, а сегодня перешла в C1:9 (отказ), то:
+1. При синхронизации сегодня создается snapshot: C1:1 с 00:00:00
+2. При переходе создается реальная запись: C1:9 с 11:29:26
+3. В БД за сегодня ДВЕ записи: C1:1 и C1:9
+4. Без фильтра отчет покажет что сделка "Передана на рассмотрение" (C1:1) сегодня - НЕВЕРНО!
+
+**Решение (реализовано):**
+В коде отчетов добавлен фильтр `whereRaw("EXTRACT(HOUR FROM changed_at) + EXTRACT(MINUTE FROM changed_at) + EXTRACT(SECOND FROM changed_at) > 0")` - исключает записи с 00:00:00 при определении стадий.
+
+Сделки все равно попадают в отчет (через `whereDate('changed_at')` без фильтра времени), но стадии учитываются только РЕАЛЬНЫЕ (с временем ≠ 00:00:00).

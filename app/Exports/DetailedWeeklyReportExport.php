@@ -82,8 +82,11 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 ->orderBy('changed_at', 'desc')
                 ->value('stage_id');
             
+            // ВАЖНО: Исключаем "snapshot" записи с временем 00:00:00
+            // Это записи состояния на начало дня, НЕ реальные переходы
             $stagesInWeek = DealStageSnapshot::where('deal_id', $deal->deal_id)
                 ->whereBetween('changed_at', [$start, $end])
+                ->whereRaw("EXTRACT(HOUR FROM changed_at) + EXTRACT(MINUTE FROM changed_at) + EXTRACT(SECOND FROM changed_at) > 0")
                 ->pluck('stage_id')
                 ->toArray();
             
