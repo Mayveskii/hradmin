@@ -161,7 +161,7 @@ class VerifyDailyReportAccuracy extends Command
             
             // Фильтруем дневные переходы (08:00+) как в отчёте
             $stageTransitions = DB::table('deal_stage_snapshots')
-                ->where('deal_id', $deal->deal_id)
+                ->where('deal_id', $dealId)
                 ->whereDate('changed_at', $date)
                 ->whereRaw("EXTRACT(HOUR FROM changed_at) + EXTRACT(MINUTE FROM changed_at) + EXTRACT(SECOND FROM changed_at) > 0")
                 ->get(['stage_id', 'changed_at']);
