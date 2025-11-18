@@ -24,7 +24,7 @@ if ($response->successful()) {
     
     foreach ($deal as $field => $value) {
         if (strpos($field, 'UF_CRM_') === 0) {
-            $valueStr = is_array($value) ? json_encode($value, JSON_UNESCAPING_UNICODE) : $value;
+            $valueStr = is_array($value) ? json_encode($value, 256) : $value; // 256 = JSON_UNESCAPING_UNICODE
             echo "{$field} = {$valueStr}\n";
         }
     }
@@ -51,7 +51,7 @@ if ($response->successful()) {
                 echo "  Название: {$title}\n";
                 echo "  Тип: {$fieldInfo['type']}\n";
                 if (isset($deal[$fieldCode])) {
-                    $val = is_array($deal[$fieldCode]) ? json_encode($deal[$fieldCode], JSON_UNESCAPING_UNICODE) : $deal[$fieldCode];
+                    $val = is_array($deal[$fieldCode]) ? json_encode($deal[$fieldCode], 256) : $deal[$fieldCode];
                     echo "  Значение: {$val}\n";
                 }
                 echo "\n";
