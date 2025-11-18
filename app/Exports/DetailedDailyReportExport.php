@@ -70,17 +70,25 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         // - На следующий день скачиваете отчёт за 13.11 → читает из БД → мгновенно (зафиксирован)
         // ═══════════════════════════════════════════════════════════════════════════════════════════════════
         
-        $hasSyncedData = DB::table('deal_stage_snapshots')
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
+        // ВАЖНО: Проверяем с учетом фильтра responsibleId, чтобы не пропустить сделки конкретного менеджера!
+        // Иначе при запросе отчета для менеджера Б после менеджера А, данные менеджера Б не синхронизируются
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
+        $hasSyncedDataQuery = DB::table('deal_stage_snapshots')
             ->whereDate('changed_at', $this->date)
-            ->whereNotNull('client_interview_completed')
-            ->exists();
+            ->whereNotNull('client_interview_completed');
         
+        if (!empty($this->responsibleId)) {
+            $hasSyncedDataQuery->where('assigned_by_id', $this->responsibleId);
+        }
+        
+        $hasSyncedData = $hasSyncedDataQuery->exists();
         $isToday = Carbon::parse($this->date)->isToday();
         
         if (!$hasSyncedData || $isToday) {
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             // СИНХРОНИЗАЦИЯ НУЖНА:
-            // - Данных НЕТ в БД (первое скачивание)
+            // - Данных НЕТ в БД для этого менеджера (первое скачивание)
             // - ИЛИ это СЕГОДНЯ (данные могут измениться)
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             $this->syncDayDeals();
