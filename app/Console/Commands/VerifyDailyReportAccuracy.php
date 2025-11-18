@@ -468,7 +468,7 @@ class VerifyDailyReportAccuracy extends Command
             
             case 'interview_completed':
                 // Проверяем поле UF_CRM_1731322785 "Дата и время интервью" (раздел "Информация по ТИ", интервью с HR)
-                $interviewOnDate = $this->hasInterviewOnDate($dealId, $this->date);
+                $interviewOnDate = $this->hasInterviewOnDate($dealRow->deal_id, $this->date);
                 return "БД: interview_completed={$dealRow->interview_completed} | B24: поле UF_CRM_1731322785 совпадает с датой отчета=" . ($interviewOnDate ? 'да' : 'нет');
             
             case 'client_interview':
