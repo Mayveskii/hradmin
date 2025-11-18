@@ -376,16 +376,12 @@ class VerifyDailyReportAccuracy extends Command
     private function hasInterviewOnDate(int $dealId, string $reportDate): bool
     {
         try {
-            $response = Http::get("{$this->bitrixUrl}/crm.deal.get", [
+            // ✅ ИСПРАВЛЕНО: используем $this->client вместо Http::get() для правильной авторизации
+            $response = $this->client->get('crm.deal.get', [
                 'id' => $dealId,
-                'select' => ['UF_CRM_1731322785'],  // Дата и время интервью с HR
             ]);
 
-            if (!$response->successful()) {
-                return false;
-            }
-
-            $deal = $response->json()['result'] ?? [];
+            $deal = $response['result'] ?? [];
             $interviewDateTimeRaw = $deal['UF_CRM_1731322785'] ?? null;
 
             if (!$interviewDateTimeRaw) {
