@@ -159,7 +159,7 @@ class VerifyDailyReportAccuracy extends Command
                 ->pluck('stage_id')
                 ->toArray();
             
-            // Фильтруем дневные переходы (08:00+) как в отчёте
+            // Фильтруем дневные переходы (06:00+) как в отчёте
             $stageTransitions = DB::table('deal_stage_snapshots')
                 ->where('deal_id', $dealId)
                 ->whereDate('changed_at', $date)
@@ -167,7 +167,7 @@ class VerifyDailyReportAccuracy extends Command
                 ->get(['stage_id', 'changed_at']);
             
             $dayTimeStages = $stageTransitions->filter(function($t) {
-                return Carbon::parse($t->changed_at)->hour >= 8;
+                return Carbon::parse($t->changed_at)->hour >= 6;
             })->pluck('stage_id')->toArray();
             
             // Что показывает отчёт (применяем ТУ ЖЕ логику что в DetailedDailyReportExport)
