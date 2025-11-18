@@ -942,7 +942,21 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 // ═══════════════════════════════════════════════════════════════════════════════════════════
                 // ПОЛУЧАЕМ ДЕТАЛИ СДЕЛКИ ИЗ BITRIX24
                 // ═══════════════════════════════════════════════════════════════════════════════════════════
-                $dealResponse = $client->get('crm.deal.get', ['ID' => $dealId]);
+                $dealResponse = $client->get('crm.deal.get', [
+                    'ID' => $dealId,
+                    'select' => [
+                        'ID',
+                        'TITLE',
+                        'ASSIGNED_BY_ID',
+                        'CATEGORY_ID',
+                        'CONTACT_ID',
+                        'UF_CRM_1731319113',           // Внутренний заказчик
+                        'UF_CRM_VAC_CITY',             // Город
+                        'UF_CRM_HH_TITLE_VACANCY',     // Название вакансии
+                        'UF_CRM_1758696624647',        // Отобрано (галочка)
+                        'UF_CRM_1731322785',           // ✅ Дата и время интервью с HR (ТИ) - КРИТИЧЕСКИ ВАЖНО!
+                    ],
+                ]);
                 $deal = $dealResponse['result'] ?? null;
                 
                 if ($deal) {
@@ -1088,7 +1102,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                             // UF_CRM_1731322785 - "Дата и время интервью" (раздел "Информация по ТИ", интервью с HR)
                             // Это НЕ собеседование с заказчиком! Не путать!
                             // ═══════════════════════════════════════════════════════════════════════════
-                            'interview_completed' => $this->checkInterviewOnDate($deal['UF_CRM_1731322785'] ?? null, $date),
+                            'interview_completed' => $this->checkInterviewOnDate($deal['UF_CRM_1731322785'] ?? null, $this->date),
                             'client_interview_completed' => $clientInterviewCompleted,
                         ]);
                 }
