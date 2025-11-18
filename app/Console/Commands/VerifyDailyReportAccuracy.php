@@ -33,10 +33,12 @@ class VerifyDailyReportAccuracy extends Command
     private array $discrepancies = [];
     private int $totalChecks = 0;
     private int $correctChecks = 0;
+    private string $date;  // Добавлено для метода hasInterviewOnDate()
 
     public function handle(): int
     {
-        $date = $this->argument('date');
+        $this->date = $this->argument('date');
+        $date = $this->date;
         $responsibleId = $this->option('responsible');
         $responsibleName = $this->option('responsible-name');
         
