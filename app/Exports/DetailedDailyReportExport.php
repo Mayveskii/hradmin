@@ -942,21 +942,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 // ═══════════════════════════════════════════════════════════════════════════════════════════
                 // ПОЛУЧАЕМ ДЕТАЛИ СДЕЛКИ ИЗ BITRIX24
                 // ═══════════════════════════════════════════════════════════════════════════════════════════
-                $dealResponse = $client->get('crm.deal.get', [
-                    'ID' => $dealId,
-                    'select' => [
-                        'ID',
-                        'TITLE',
-                        'ASSIGNED_BY_ID',
-                        'CATEGORY_ID',
-                        'CONTACT_ID',
-                        'UF_CRM_1731319113',           // Внутренний заказчик
-                        'UF_CRM_VAC_CITY',             // Город
-                        'UF_CRM_HH_TITLE_VACANCY',     // Название вакансии
-                        'UF_CRM_1758696624647',        // Отобрано (галочка)
-                        'UF_CRM_1731322785',           // ✅ Дата и время интервью с HR (ТИ) - КРИТИЧЕСКИ ВАЖНО!
-                    ],
-                ]);
+                // ВАЖНО: НЕ указываем select - Bitrix24 вернет ВСЕ поля (включая UF_CRM_1731322785)
+                // Если указать select - нужно перечислить ВСЕ используемые поля (50+ полей), проще без select
+                // ═══════════════════════════════════════════════════════════════════════════════════════════
+                $dealResponse = $client->get('crm.deal.get', ['ID' => $dealId]);
                 $deal = $dealResponse['result'] ?? null;
                 
                 if ($deal) {
