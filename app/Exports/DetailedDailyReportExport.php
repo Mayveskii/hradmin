@@ -209,7 +209,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // Отобрано если:
             // 1. Галочка "Отобрано" = ДА (uf_crm_selected = "Y" или true)
             // ИЛИ
-            // 2. Интервью проведено = ДА (галочка UF_CRM_1760529061059)
+            // 2. Интервью проведено = ДА (дата интервью UF_CRM_1731322785 совпадает с датой отчета)
             // ИЛИ
             // 3. За день был на стадии NEW И перешел на любую стадию (кроме отказа)
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
@@ -374,7 +374,29 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             return;
         }
 
-        $interviewCompleted = $this->normalizeBoolean($bitrixData['UF_CRM_1760529061059'] ?? null);
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
+        // ИНТЕРВЬЮ ПРОВЕДЕНО = ДАТА ИНТЕРВЬЮ СОВПАДАЕТ С ДАТОЙ ОТЧЕТА
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
+        // UF_CRM_1731322785 - "Дата и время интервью" из раздела "Информация по ТИ" (интервью с HR)
+        // Это НЕ собеседование с заказчиком! Не путать!
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
+        $interviewDateTimeRaw = $bitrixData['UF_CRM_1731322785'] ?? null;
+        $interviewCompleted = false;
+        
+        if ($interviewDateTimeRaw) {
+            try {
+                // Парсим дату интервью из Bitrix24 (формат: 2025-11-18T00:00:00+03:00)
+                $interviewDate = Carbon::parse($interviewDateTimeRaw)->format('Y-m-d');
+                $reportDate = Carbon::parse($this->date)->format('Y-m-d');
+                
+                // Интервью проведено ✓ = дата интервью совпадает с датой отчета
+                $interviewCompleted = ($interviewDate === $reportDate);
+            } catch (\Exception $e) {
+                // Если не удалось распарсить дату - считаем что интервью не проведено
+                $interviewCompleted = false;
+            }
+        }
+        
         $ufSelected = $bitrixData['UF_CRM_1758696624647'] ?? null;
 
         $deal->interview_completed = $interviewCompleted;
@@ -427,14 +449,14 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'select' => [
                     'ID',
                     'STAGE_ID',
-                    'UF_CRM_1758696624647',
-                    'UF_CRM_1760529061059',
+                    'UF_CRM_1758696624647',  // Отобрано (галочка)
+                    'UF_CRM_1731322785',      // ✅ Дата и время интервью с HR (ТИ) - НЕ путать с собеседованием с заказчиком!
                     'DATE_MODIFY',
                     'ASSIGNED_BY_ID',
                     'ASSIGNED_BY_NAME',
                     'ASSIGNED_BY_LAST_NAME',
                     'ASSIGNED_BY_SECOND_NAME',
-                    'UF_CRM_1731319113',
+                    'UF_CRM_1731319113',      // Внутренний заказчик (руководитель подразделения)
                 ],
             ]);
 
@@ -1061,7 +1083,12 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                             'customer_name' => $customerName,
                             'deal_phone' => $dealPhone,
                             'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
-                            'interview_completed' => $this->normalizeBoolean($deal['UF_CRM_1760529061059'] ?? null),
+                            // ═══════════════════════════════════════════════════════════════════════════
+                            // ИНТЕРВЬЮ ПРОВЕДЕНО = ДАТА ИНТЕРВЬЮ (UF_CRM_1731322785) СОВПАДАЕТ С ДАТОЙ СИНХРОНИЗАЦИИ
+                            // UF_CRM_1731322785 - "Дата и время интервью" (раздел "Информация по ТИ", интервью с HR)
+                            // Это НЕ собеседование с заказчиком! Не путать!
+                            // ═══════════════════════════════════════════════════════════════════════════
+                            'interview_completed' => $this->checkInterviewOnDate($deal['UF_CRM_1731322785'] ?? null, $date),
                             'client_interview_completed' => $clientInterviewCompleted,
                         ]);
                 }
@@ -1078,5 +1105,36 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     // Теперь: syncDayDeals() один раз сохраняет всё в БД, экспорт читает из БД
     // Результат: скорость ↑ в 10-20 раз, стабильность данных ↑ (отчет не меняется со временем)
     // ═══════════════════════════════════════════════════════════════════════════════════════════════════
+
+    /**
+     * Проверяет, проведено ли интервью с HR в указанную дату.
+     * 
+     * @param string|null $interviewDateTimeRaw - Дата и время интервью из Bitrix24 (UF_CRM_1731322785)
+     * @param string $reportDate - Дата отчета для сравнения
+     * @return bool - true если интервью проведено в эту дату, false иначе
+     * 
+     * ═══════════════════════════════════════════════════════════════════════════════════════════════════
+     * ВАЖНО: UF_CRM_1731322785 - это "Дата и время интервью" из раздела "Информация по ТИ"
+     * Это интервью с HR (рекрутером), НЕ собеседование с заказчиком!
+     * ═══════════════════════════════════════════════════════════════════════════════════════════════════
+     */
+    private function checkInterviewOnDate(?string $interviewDateTimeRaw, string $reportDate): bool
+    {
+        if (!$interviewDateTimeRaw) {
+            return false;
+        }
+
+        try {
+            // Парсим дату интервью из Bitrix24 (формат: 2025-11-18T00:00:00+03:00)
+            $interviewDate = Carbon::parse($interviewDateTimeRaw)->format('Y-m-d');
+            $reportDateFormatted = Carbon::parse($reportDate)->format('Y-m-d');
+            
+            // Интервью проведено ✓ = дата интервью совпадает с датой отчета
+            return ($interviewDate === $reportDateFormatted);
+        } catch (\Exception $e) {
+            // Если не удалось распарсить дату - считаем что интервью не проведено
+            return false;
+        }
+    }
 
 }

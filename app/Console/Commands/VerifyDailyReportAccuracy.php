@@ -204,7 +204,7 @@ class VerifyDailyReportAccuracy extends Command
                 'viewed' => !empty($stagesFromB24) || $wasMovedFromNewB24,
                 'not_reached' => in_array('C1:UC_C6GKX5', $stagesFromB24),
                 'selected' => $this->shouldBeSelected($dealId, $stagesFromB24, $tasksFromB24),
-                'interview_completed' => $this->hasInterviewCompleted($tasksFromB24),
+                'interview_completed' => $this->hasInterviewOnDate($dealId, $this->date),  // ✅ Проверяем поле UF_CRM_1731322785
                 'passed_to_client' => in_array('C1:1', $stagesFromB24),
                 'interview_scheduled' => in_array('C1:3', $stagesFromB24),
                 'client_interview' => $this->hasClientInterview($tasksFromB24),
@@ -359,17 +359,44 @@ class VerifyDailyReportAccuracy extends Command
     }
 
     /**
-     * Определить "Интервью проведено" по задачам (НЕ по полю UF_CRM)
+     * Проверить "Интервью проведено" по полю UF_CRM_1731322785 из Bitrix24.
+     * 
+     * ═══════════════════════════════════════════════════════════════════════════════════════════════════
+     * ВАЖНО: UF_CRM_1731322785 - это "Дата и время интервью" из раздела "Информация по ТИ"
+     * Это интервью с HR (рекрутером), НЕ собеседование с заказчиком! Не путать!
+     * ═══════════════════════════════════════════════════════════════════════════════════════════════════
+     * 
+     * @param int $dealId - ID сделки
+     * @param string $reportDate - Дата отчета для проверки
+     * @return bool - true если дата интервью совпадает с датой отчета
      */
-    private function hasInterviewCompleted(array $tasks): bool
+    private function hasInterviewOnDate(int $dealId, string $reportDate): bool
     {
-        foreach ($tasks as $task) {
-            // Задача с результатом за день, БЕЗ слова "собеседование"
-            if ($task['has_result_today'] && !str_contains($task['title'], 'собеседование')) {
-                return true;
+        try {
+            $response = Http::get("{$this->bitrixUrl}/crm.deal.get", [
+                'id' => $dealId,
+                'select' => ['UF_CRM_1731322785'],  // Дата и время интервью с HR
+            ]);
+
+            if (!$response->successful()) {
+                return false;
             }
+
+            $deal = $response->json()['result'] ?? [];
+            $interviewDateTimeRaw = $deal['UF_CRM_1731322785'] ?? null;
+
+            if (!$interviewDateTimeRaw) {
+                return false;
+            }
+
+            // Парсим дату интервью и сравниваем с датой отчета
+            $interviewDate = Carbon::parse($interviewDateTimeRaw)->format('Y-m-d');
+            $reportDateFormatted = Carbon::parse($reportDate)->format('Y-m-d');
+
+            return ($interviewDate === $reportDateFormatted);
+        } catch (\Exception $e) {
+            return false;
         }
-        return false;
     }
 
     /**
@@ -412,15 +439,15 @@ class VerifyDailyReportAccuracy extends Command
     }
 
     /**
-     * Определить "Отобрано" правильно (по стадиям и задачам)
+     * Определить "Отобрано" правильно (по стадиям и дате интервью)
      */
     private function shouldBeSelected(int $dealId, array $stages, array $tasks): bool
     {
         // Переход из NEW в рабочую стадию за этот день
         $movedFromNew = in_array('C1:NEW', $stages) && count(array_diff($stages, ['C1:NEW', 'C1:LOSE', 'C1:9', 'C1:13', 'C1:14', 'C1:15'])) > 0;
         
-        // ИЛИ интервью проведено за этот день
-        $interviewToday = $this->hasInterviewCompleted($tasks);
+        // ИЛИ интервью проведено за этот день (проверяем поле UF_CRM_1731322785)
+        $interviewToday = $this->hasInterviewOnDate($dealId, $this->date);
         
         return $movedFromNew || $interviewToday;
     }
@@ -437,8 +464,9 @@ class VerifyDailyReportAccuracy extends Command
                 return "БД: стадий=" . count($stagesDB) . ", NEW={$hasNewDB} | B24: стадий=" . count($stagesB24) . ", NEW={$hasNewB24}";
             
             case 'interview_completed':
-                $tasksWithResults = count(array_filter($tasks, fn($t) => !str_contains($t['title'], 'собеседование')));
-                return "БД поле interview_completed={$dealRow->interview_completed} (из UF_CRM текущее), B24 задач с результатом: {$tasksWithResults}";
+                // Проверяем поле UF_CRM_1731322785 "Дата и время интервью" (раздел "Информация по ТИ", интервью с HR)
+                $interviewOnDate = $this->hasInterviewOnDate($dealId, $this->date);
+                return "БД: interview_completed={$dealRow->interview_completed} | B24: поле UF_CRM_1731322785 совпадает с датой отчета=" . ($interviewOnDate ? 'да' : 'нет');
             
             case 'client_interview':
                 $clientTasks = count(array_filter($tasks, fn($t) => str_contains($t['title'], 'собеседование')));
