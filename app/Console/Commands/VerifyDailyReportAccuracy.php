@@ -159,9 +159,21 @@ class VerifyDailyReportAccuracy extends Command
                 ->pluck('stage_id')
                 ->toArray();
             
+            // Фильтруем дневные переходы (08:00+) как в отчёте
+            $stageTransitions = DB::table('deal_stage_snapshots')
+                ->where('deal_id', $deal->deal_id)
+                ->whereDate('changed_at', $date)
+                ->whereRaw("EXTRACT(HOUR FROM changed_at) + EXTRACT(MINUTE FROM changed_at) + EXTRACT(SECOND FROM changed_at) > 0")
+                ->get(['stage_id', 'changed_at']);
+            
+            $dayTimeStages = $stageTransitions->filter(function($t) {
+                return Carbon::parse($t->changed_at)->hour >= 8;
+            })->pluck('stage_id')->toArray();
+            
             // Что показывает отчёт (применяем ТУ ЖЕ логику что в DetailedDailyReportExport)
+            $wasMovedFromNew = in_array('C1:NEW', $stagesFromDB) && count($stagesFromDB) > 1;
             $reportShows = [
-                'viewed' => !empty($stagesFromDB), // строка 211
+                'viewed' => !empty($dayTimeStages) || $wasMovedFromNew, // строки 232-233
                 'not_reached' => in_array('C1:UC_C6GKX5', $stagesFromDB), // строка 235
                 'selected' => $this->isSelectedInReport($latestDealRow, $stagesFromDB), // строки 206-208
                 'interview_completed' => (bool)$latestDealRow->interview_completed, // строка 170
@@ -187,8 +199,9 @@ class VerifyDailyReportAccuracy extends Command
             $tasksFromB24 = $this->getTasksFromB24($dealId, $dayStart, $dayEnd);
             
             // 3. Определяем что ДОЛЖНО быть
+            $wasMovedFromNewB24 = in_array('C1:NEW', $stagesFromB24) && count($stagesFromB24) > 1;
             $shouldBe = [
-                'viewed' => !empty($stagesFromB24),
+                'viewed' => !empty($stagesFromB24) || $wasMovedFromNewB24,
                 'not_reached' => in_array('C1:UC_C6GKX5', $stagesFromB24),
                 'selected' => $this->shouldBeSelected($dealId, $stagesFromB24, $tasksFromB24),
                 'interview_completed' => $this->hasInterviewCompleted($tasksFromB24),
@@ -419,7 +432,9 @@ class VerifyDailyReportAccuracy extends Command
     {
         switch ($column) {
             case 'viewed':
-                return "БД: " . count($stagesDB) . " стадий, B24: " . count($stagesB24) . " стадий";
+                $hasNewDB = in_array('C1:NEW', $stagesDB) ? 'да' : 'нет';
+                $hasNewB24 = in_array('C1:NEW', $stagesB24) ? 'да' : 'нет';
+                return "БД: стадий=" . count($stagesDB) . ", NEW={$hasNewDB} | B24: стадий=" . count($stagesB24) . ", NEW={$hasNewB24}";
             
             case 'interview_completed':
                 $tasksWithResults = count(array_filter($tasks, fn($t) => !str_contains($t['title'], 'собеседование')));
