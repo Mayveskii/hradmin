@@ -72,7 +72,8 @@ class DiagnoseViewedDeals extends Command
             if ($snapshots->isNotEmpty()) {
                 $this->warn("▶ Snapshot записи (00:00:00) - НЕ считаются:");
                 foreach ($snapshots as $snap) {
-                    $this->line("  └─ {$snap->changed_at} | {$snap->stage_name}");
+                    $stageName = $snap->stage_name ?: '(нет названия)';
+                    $this->line("  └─ {$snap->changed_at} | {$stageName} | stage_id: {$snap->stage_id}");
                 }
                 $this->line("");
             }
@@ -82,10 +83,12 @@ class DiagnoseViewedDeals extends Command
                 $this->info("▶ РЕАЛЬНЫЕ переходы (считаются как 'Просмотрено'):");
                 foreach ($realMoves as $move) {
                     $time = \Carbon\Carbon::parse($move->changed_at);
-                    $this->line("  └─ {$time->format('H:i:s')} | {$move->stage_name}");
+                    $stageName = $move->stage_name ?: '(нет названия)';
+                    $this->line("  └─ {$time->format('H:i:s')} | {$stageName} | stage_id: {$move->stage_id}");
                 }
                 $this->line("");
                 $this->comment("  ✓ Сделка ПОПАДЁТ в 'Просмотренные'");
+                $this->comment("  Причина: Битрикс24 зафиксировал переход стадии в это время");
             } else {
                 $this->warn("  ✗ НЕТ реальных переходов");
                 $this->warn("  Сделка НЕ должна попасть в 'Просмотренные'");
