@@ -16,12 +16,64 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+ * ДЕТАЛИЗИРОВАННЫЙ ДНЕВНОЙ ОТЧЕТ ПО АКТИВНОСТИ МЕНЕДЖЕРОВ В BITRIX24
+ * ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+ * 
+ * НАЗНАЧЕНИЕ:
+ * Генерирует Excel-отчет с подробной информацией о работе менеджеров (рекрутеров) за указанную дату.
+ * Показывает какие кандидаты были просмотрены, отобраны, прошли интервью, получили оффер и т.д.
+ * 
+ * АРХИТЕКТУРА РАБОТЫ:
+ * 1. СИНХРОНИЗАЦИЯ (syncDayDeals, syncSingleDeal):
+ *    - Получает данные из Bitrix24 API (сделки, стадии, задачи, результаты)
+ *    - Сохраняет их локально в таблицу deal_stage_snapshots (PostgreSQL)
+ *    - Делается ОДИН РАЗ при первом запросе отчета за дату (или каждый раз для "сегодня")
+ * 
+ * 2. ГЕНЕРАЦИЯ ОТЧЕТА (collection):
+ *    - Читает данные ИЗ ЛОКАЛЬНОЙ БД (НЕ запрашивает Bitrix24 заново)
+ *    - Применяет фильтры (менеджер, вакансия, категория)
+ *    - Формирует Excel с цветовыми метками (зависшие кандидаты = жирный шрифт + желтый)
+ * 
+ * КЛЮЧЕВЫЕ МЕТРИКИ:
+ * - Просмотрено: кандидат перемещен из стадии "Новый отклик" ИЛИ активность после 06:00
+ * - Отобрано: перемещен из NEW в рабочие стадии ИЛИ проведено интервью с HR
+ * - Интервью проведено: поле UF_CRM_1731322785 (дата интервью с HR) совпадает с датой отчета
+ * - Собеседование с заказчиком: завершена задача типа "собеседование" за день
+ * 
+ * СВЯЗАННЫЕ КОМПОНЕНТЫ:
+ * - Bitrix24Client: отправляет запросы к API Bitrix24 (crm.deal.*, crm.stagehistory.*, tasks.*)
+ * - StageSyncService: преобразует ID стадий (C1:NEW) в читаемые названия ("Новый отклик")
+ * - DealStageSnapshot: Eloquent модель таблицы deal_stage_snapshots
+ * - VerifyDailyReportAccuracy: команда для проверки точности отчета (диагностика)
+ * 
+ * ВАЖНЫЕ ЗАМЕЧАНИЯ:
+ * - НЕ МЕНЯЙТЕ логику синхронизации без проверки команды app:verify-daily-report-accuracy
+ * - Ночные переходы (00:00-06:00) НЕ считаются просмотром (автоматические действия системы)
+ * - При изменении критериев метрик ОБЯЗАТЕЛЬНО обновляйте VerifyDailyReportAccuracy
+ * 
+ * @package App\Exports
+ * @see \App\Console\Commands\VerifyDailyReportAccuracy - диагностика точности отчета
+ * @see \App\Services\Bitrix24Client - клиент API Bitrix24
+ * @see \App\Models\DealStageSnapshot - модель хранения истории сделок
+ * ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+ */
 class DetailedDailyReportExport implements FromCollection, WithHeadings, WithStyles, WithColumnWidths, WithEvents
 {
+    /** @var string Дата отчета в формате Y-m-d (например: 2025-11-18) */
     protected string $date;
+    
+    /** @var string|null ID ответственного менеджера для фильтрации (null = все менеджеры) */
     protected ?string $responsibleId;
+    
+    /** @var string|null ID категории вакансии для фильтрации */
     protected ?string $categoryId;
+    
+    /** @var string|null Фильтр по названию вакансии (поиск подстроки) */
     protected ?string $vacancyFilter;
+    
+    /** @var array<int, string> Кэш имен пользователей Bitrix24 (ID => "Фамилия Имя Отчество") */
     private array $userNameCache = [];
 
     public function __construct(string $date, ?string $responsibleId = null, ?string $categoryId = null, ?string $vacancyFilter = null)
@@ -254,27 +306,46 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             // Каждый элемент массива = колонка в Excel
             // Галочка ✓ = был на этой стадии за день
+            // Стадии Bitrix24:
+            //   C1:NEW          - Новый отклик (стартовая стадия)
+            //   C1:UC_C6GKX5    - Не дозвонились (первичный контакт не установлен)
+            //   C1:1            - Передано на рассмотрение (кандидат передан ответственному руководителю)
+            //   C1:3            - Собеседование запланировано (согласована дата собеседования)
+            //   C1:6            - Предложение о работе (оффер отправлен)
+            //   C1:WON          - Трудоустройство (успешное завершение, кандидат принят)
+            //   C1:LOSE         - Отказ после отклика (отказ на начальной стадии)
+            //   C1:9            - Отказ кандидата (кандидат сам отказался от вакансии)
+            //   C1:13           - Отказ/Не выходит на связь (контакт утерян)
+            //   C1:14           - Отказ после интервью (отказ после проведенного интервью)
+            //   C1:15           - [зарезервирована]
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             $collection->push([
-                'vacancy_title' => $deal->vacancy_title ?? '',
-                'city' => $deal->city ?? '',
-                'customer_name' => $deal->customer_name ?? '',
-                'responsible' => $deal->assigned_by_name ?? '',
-                'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,
-                'viewed' => $isReallyViewed ? '✓' : '',
-                'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '',
-                'selected' => $isSelected ? '✓' : '',
-                'interview_completed' => $interviewCompletedFromField ? '✓' : '',
-                'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',
-                'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '',
-                'client_interview' => $clientInterviewResultToday ? '✓' : '',
-                'offer_made' => in_array('C1:6', $stages) ? '✓' : '',
-                'hired' => in_array('C1:WON', $stages) ? '✓' : '',
-                'rejected_after_response' => in_array('C1:LOSE', $stages) ? '✓' : '',
-                'rejected_after_interview' => in_array('C1:14', $stages) ? '✓' : '',
-                'rejected_no_contact' => in_array('C1:13', $stages) ? '✓' : '',
-                'rejected_by_candidate' => in_array('C1:9', $stages) ? '✓' : '',
-                'cold_search' => $isColdSearch ? '✓' : '',
+                // Информационные поля (не участвуют в подсчете, только для идентификации)
+                'vacancy_title' => $deal->vacancy_title ?? '',                  // Название вакансии
+                'city' => $deal->city ?? '',                                    // Город работы
+                'customer_name' => $deal->customer_name ?? '',                  // Внутренний заказчик (руководитель подразделения)
+                'responsible' => $deal->assigned_by_name ?? '',                 // Ответственный менеджер (рекрутер)
+                'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,  // ФИО кандидата
+                
+                // Аналитические поля (основные метрики активности менеджера)
+                'viewed' => $isReallyViewed ? '✓' : '',                        // Просмотрено: переход из NEW или дневная активность (06:00+)
+                'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '', // Не дозвонились: был на стадии C1:UC_C6GKX5
+                'selected' => $isSelected ? '✓' : '',                          // Отобрано: переход из NEW в рабочие стадии ИЛИ интервью сегодня
+                'interview_completed' => $interviewCompletedFromField ? '✓' : '', // Интервью проведено: UF_CRM_1731322785 совпадает с датой отчета
+                'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',   // Передано на рассмотрение: был на стадии C1:1
+                'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '', // Собеседование запланировано: был на стадии C1:3
+                'client_interview' => $clientInterviewResultToday ? '✓' : '',  // Собеседование с заказчиком: завершена задача "собеседование" сегодня
+                'offer_made' => in_array('C1:6', $stages) ? '✓' : '',         // Предложение о работе: был на стадии C1:6
+                'hired' => in_array('C1:WON', $stages) ? '✓' : '',            // Трудоустройство: был на стадии C1:WON
+                
+                // Негативные исходы (различные типы отказов)
+                'rejected_after_response' => in_array('C1:LOSE', $stages) ? '✓' : '', // Отказ после отклика: был на стадии C1:LOSE
+                'rejected_after_interview' => in_array('C1:14', $stages) ? '✓' : '',  // Отказ после интервью: был на стадии C1:14
+                'rejected_no_contact' => in_array('C1:13', $stages) ? '✓' : '',       // Отказ/Не выходит на связь: был на стадии C1:13
+                'rejected_by_candidate' => in_array('C1:9', $stages) ? '✓' : '',      // Отказ кандидата: был на стадии C1:9
+                
+                // Специальные метки
+                'cold_search' => $isColdSearch ? '✓' : '',                     // Холодный поиск: сделка без имени кандидата
             ]);
         }
         
@@ -282,7 +353,26 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     }
 
     /**
-     * Подтягиваем из Bitrix24 историю стадий сделок за указанный период и обновляем локальную БД.
+     * Обновляет историю стадий для списка сделок из Bitrix24 за указанный период.
+     * 
+     * @param array $dealIds - массив ID сделок для синхронизации
+     * @param Carbon $periodStart - начало периода (включительно)
+     * @param Carbon $periodEnd - конец периода (включительно)
+     * @return void
+     * 
+     * ЧТО ДЕЛАЕТ:
+     * 1. Для каждой сделки запрашивает полную историю стадий (crm.stagehistory.list)
+     * 2. Фильтрует только переходы в заданном периоде (periodStart <= changed_at <= periodEnd)
+     * 3. Сохраняет/обновляет записи в deal_stage_snapshots (updateOrCreate)
+     * 4. Дополняет базовыми данными из getSnapshotBaseData() (название, вакансия, контакты)
+     * 
+     * ВАЖНО:
+     * - Метод делает МНОЖЕСТВО запросов к Bitrix24 (по одному на каждую сделку)
+     * - Используется ТОЛЬКО при начальной синхронизации или исправлении данных
+     * - Основной метод синхронизации: syncDayDeals() -> syncSingleDeal()
+     * 
+     * @see syncSingleDeal() - основной метод синхронизации одной сделки
+     * @see getSnapshotBaseData() - fallback данные для дополнения записей
      */
     private function refreshStageHistoryFromBitrix(array $dealIds, Carbon $periodStart, Carbon $periodEnd): void
     {
@@ -340,7 +430,19 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     }
 
     /**
-     * Возвращает базовые данные последнего снимка сделки, чтобы не терять контекст при вставке новых стадий.
+     * Получает базовые данные сделки из последнего снимка в БД.
+     * 
+     * @param int $dealId - ID сделки в Bitrix24
+     * @return array - массив базовых данных сделки или [] если не найдена
+     * 
+     * ЧТО ДЕЛАЕТ:
+     * - Находит последнюю запись по сделке в таблице deal_stage_snapshots (сортировка по changed_at DESC)
+     * - Возвращает её основные поля (название, стадия, ответственный, вакансия, город, контакты и т.д.)
+     * 
+     * НАЗНАЧЕНИЕ: используется как fallback для получения базовой информации о сделке,
+     *             когда нужно дополнить данные из БД (не терять контекст при вставке новых стадий)
+     * 
+     * ВАЖНО: метод НЕ делает запрос к Bitrix24, работает только с локальной БД
      */
     private function getSnapshotBaseData(int $dealId): array
     {
@@ -374,7 +476,25 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     }
 
     /**
-     * Обновляем локальные данные сделки свежими значениями из Bitrix24.
+     * Применяет данные из Bitrix24 к объекту сделки и обновляет БД.
+     * 
+     * @param object $deal - объект сделки из коллекции (с полями deal_id, assigned_by_id, etc.)
+     * @param array|null $bitrixData - данные из Bitrix24 (crm.deal.get или crm.deal.list)
+     * @return void
+     * 
+     * ЧТО ДЕЛАЕТ:
+     * 1. Проверяет дату интервью с HR (UF_CRM_1731322785) - совпадает ли с датой отчета
+     * 2. Определяет ответственного менеджера (fallback цепочка: ASSIGNED_BY → UF_CRM_1731319113)
+     * 3. Обновляет объект $deal в памяти (для отчета)
+     * 4. Обновляет БД deal_stage_snapshots (для последующих запросов)
+     * 
+     * СВЯЗАННЫЕ МЕТОДЫ:
+     * - composeUserName() - формирует ФИО из полей Bitrix24
+     * - resolveUserName() - получает ФИО по ID пользователя (с кэшированием)
+     * - checkInterviewOnDate() - проверяет дату интервью
+     * 
+     * ВАЖНО: метод вызывается ТОЛЬКО для сделок, у которых есть данные в БД,
+     *        но нужно обогатить их свежей информацией из Bitrix24
      */
     private function applyBitrixData(object $deal, ?array $bitrixData): void
     {
@@ -440,7 +560,27 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
     }
 
     /**
-     * Достаём свежие данные по списку сделок из Bitrix24.
+     * Получает свежие данные по списку сделок из Bitrix24 (обогащение).
+     * 
+     * @param array $dealIds - массив ID сделок для запроса
+     * @return array - ассоциативный массив [dealId => bitrixData]
+     * 
+     * ЧТО ДЕЛАЕТ:
+     * 1. Разбивает массив dealIds на чанки по 50 (ограничение Bitrix24 API)
+     * 2. Для каждого чанка делает crm.deal.list
+     * 3. Возвращает данные в виде [dealId => данные_сделки]
+     * 
+     * ИСПОЛЬЗУЕМЫЕ ПОЛЯ ИЗ BITRIX24:
+     * - ID, STAGE_ID (базовые поля)
+     * - UF_CRM_1758696624647 (Отобрано - галочка)
+     * - UF_CRM_1731322785 (Дата и время интервью с HR)
+     * - DATE_MODIFY, ASSIGNED_BY_ID, ASSIGNED_BY_NAME, ASSIGNED_BY_LAST_NAME, ASSIGNED_BY_SECOND_NAME
+     * - UF_CRM_1731319113 (Внутренний заказчик - руководитель подразделения)
+     * 
+     * НАЗНАЧЕНИЕ: метод используется для дополнения данных БД свежей информацией из Bitrix24,
+     *             когда нужны актуальные значения полей (например, для отчета "сегодня")
+     * 
+     * @see applyBitrixData() - применяет полученные данные к объектам сделок
      */
     private function refreshDealsFromBitrix(array $dealIds): array
     {
@@ -487,6 +627,19 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         return $result;
     }
 
+    /**
+     * Составляет полное имя пользователя из данных Bitrix24 сделки.
+     * 
+     * @param array $bitrixData - данные сделки из crm.deal.get или crm.deal.list
+     * @return string|null - "Имя Отчество Фамилия" или null если данных нет
+     * 
+     * ИСПОЛЬЗУЕТ ПОЛЯ:
+     * - ASSIGNED_BY_NAME (Имя)
+     * - ASSIGNED_BY_SECOND_NAME (Отчество)
+     * - ASSIGNED_BY_LAST_NAME (Фамилия)
+     * 
+     * ПРИМЕР: "Елена Леонидовна Пономарёва"
+     */
     private function composeUserName(array $bitrixData): ?string
     {
         $parts = array_filter([
@@ -502,6 +655,19 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         return trim(implode(' ', $parts));
     }
 
+    /**
+     * Получает полное имя пользователя по его ID из Bitrix24 с кэшированием.
+     * 
+     * @param string $userId - ID пользователя в Bitrix24
+     * @return string|null - "Имя Отчество Фамилия" или null если пользователь не найден
+     * 
+     * КЭШИРОВАНИЕ (для оптимизации производительности):
+     * 1. Memory cache (в свойстве $userNameCache) - быстрый доступ в рамках одного запроса
+     * 2. Redis cache (TTL = 86400 сек = 24 часа) - разделяется между запросами
+     * 3. Bitrix24 API (user.get) - запрашивается только при отсутствии в кэше
+     * 
+     * ПРИМЕР: resolveUserName("1234") => "Иван Петрович Сидоров"
+     */
     private function resolveUserName(string $userId): ?string
     {
         if ($userId === '') {
@@ -547,6 +713,19 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         return $this->userNameCache[$userId] = $name;
     }
 
+    /**
+     * Нормализует значение из Bitrix24 в булево значение.
+     * 
+     * @param mixed $value - значение из Bitrix24 (может быть "Y", 1, "да", true и т.д.)
+     * @return bool - true если значение = истина, false иначе
+     * 
+     * ПРИМЕРЫ:
+     * normalizeBoolean("Y") => true
+     * normalizeBoolean(1) => true
+     * normalizeBoolean("да") => true
+     * normalizeBoolean("N") => false
+     * normalizeBoolean(null) => false
+     */
     private function normalizeBoolean($value): bool
     {
         if (is_bool($value)) {
@@ -565,6 +744,32 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         return false;
     }
 
+    /**
+     * Обновляет результаты интервью с заказчиком для списка сделок из Bitrix24.
+     * 
+     * @param array $dealIds - массив ID сделок для синхронизации
+     * @param Carbon $periodStart - начало периода (включительно)
+     * @param Carbon $periodEnd - конец периода (включительно)
+     * @return void
+     * 
+     * ЧТО ДЕЛАЕТ:
+     * 1. Для каждой сделки получает список задач (tasks.task.list) привязанных к сделке
+     * 2. Для каждой задачи получает результаты выполнения (tasks.task.result.list)
+     * 3. Фильтрует результаты за указанный период (по CREATED_DATE)
+     * 4. Определяет тип интервью по тексту результата ("собеседовани", "интервью")
+     * 5. Сохраняет/обновляет в deal_stage_snapshots (client_interview_completed = true)
+     * 
+     * ВАЖНО:
+     * - Отличие от interview_completed (HR интервью): client_interview_completed = собеседование с ЗАКАЗЧИКОМ
+     * - Определяется НЕ по полю Bitrix24, а по завершенным задачам типа "собеседование"
+     * - Метод делает МНОГО запросов к Bitrix24 (tasks.task.list + tasks.task.result.list для каждой сделки)
+     * 
+     * СВЯЗАННЫЕ МЕТОДЫ:
+     * - syncSingleDeal() - также определяет client_interview_completed при основной синхронизации
+     * - checkInterviewOnDate() - проверяет interview_completed (HR интервью) по полю UF_CRM_1731322785
+     * 
+     * @see syncSingleDeal() - основной метод синхронизации, включает определение интервью с заказчиком
+     */
     private function refreshInterviewResultsFromBitrix(array $dealIds, Carbon $periodStart, Carbon $periodEnd): void
     {
         if (empty($dealIds)) {
@@ -641,6 +846,14 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         }
     }
 
+    /**
+     * Заголовки столбцов Excel отчета (первая строка).
+     * 
+     * @return array - массив заголовков столбцов
+     * 
+     * ПОРЯДОК СООТВЕТСТВУЕТ: ключам массива в collection() -> push([...])
+     * Если добавляете/удаляете столбец в отчете - обновите оба места!
+     */
     public function headings(): array
     {
         return [
@@ -666,6 +879,17 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         ];
     }
 
+    /**
+     * Базовые стили Excel отчета.
+     * 
+     * @param Worksheet $sheet - объект листа Excel для применения стилей
+     * @return array - массив стилей для строк/ячеек
+     * 
+     * ТЕКУЩИЕ СТИЛИ:
+     * - Строка 1 (заголовки): жирный шрифт
+     * 
+     * ДОПОЛНИТЕЛЬНЫЕ СТИЛИ (зависшие кандидаты): применяются в registerEvents()
+     */
     public function styles(Worksheet $sheet)
     {
         return [
@@ -673,6 +897,14 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         ];
     }
 
+    /**
+     * Ширина столбцов Excel отчета в символах.
+     * 
+     * @return array - массив ['буква_столбца' => ширина_в_символах]
+     * 
+     * ОПТИМИЗИРОВАНО ПОД: русский текст и типичную длину данных из Bitrix24
+     * При изменении данных может потребоваться подстройка ширины
+     */
     public function columnWidths(): array
     {
         return [
@@ -698,6 +930,36 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         ];
     }
 
+    /**
+     * Регистрирует события PHPSpreadsheet для дополнительного форматирования Excel.
+     * 
+     * @return array - массив событий ['EventClass' => callback]
+     * 
+     * ПРИМЕНЯЕМОЕ ФОРМАТИРОВАНИЕ:
+     * 1. Заголовки (строка 1):
+     *    - Жирный шрифт, серый фон (#FFE9ECEF)
+     *    - Центрирование текста, границы
+     * 
+     * 2. Заморозка строки заголовков + автофильтр:
+     *    - Заголовки всегда видны при прокрутке
+     *    - Можно фильтровать по любому столбцу
+     * 
+     * 3. Границы и выравнивание для всех ячеек
+     * 
+     * 4. Перенос слов для длинных полей:
+     *    - Название вакансии (A)
+     *    - ФИО кандидата (E)
+     * 
+     * 5. ЦВЕТОВАЯ МАРКИРОВКА "ЗАВИСШИХ" КАНДИДАТОВ (ВАЖНО!):
+     *    - Красный фон + жирный шрифт: Просмотрено=✓ + Отобрано=НЕТ (кандидат просмотрен, но не отобран)
+     *    - Синий фон + жирный шрифт: Отобрано=✓ + Интервью=НЕТ (кандидат отобран, но интервью не проведено)
+     *    - Зеленый фон + жирный шрифт: Интервью=✓ + Передано=НЕТ (интервью проведено, но не передано заказчику)
+     *    - Фиолетовый фон + жирный шрифт: Передано=✓ + Собеседование=НЕТ (передано, но собеседование не запланировано)
+     *    - Оранжевый фон + жирный шрифт: Собеседование=✓ + Результат=НЕТ (запланировано, но результат не получен)
+     *    - Желтый фон: остальные случаи (промежуточные состояния)
+     * 
+     * НАЗНАЧЕНИЕ: визуально выделить кандидатов, "застрявших" на какой-то стадии, требующих внимания
+     */
     public function registerEvents(): array
     {
         return [
@@ -705,7 +967,9 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 $sheet = $event->sheet->getDelegate();
                 $highestRow = $sheet->getHighestRow();
                 
-                // Форматирование заголовков (строка 1)
+                // ═══════════════════════════════════════════════════════════════════════════════════════════
+                // ФОРМАТИРОВАНИЕ ЗАГОЛОВКОВ (строка 1)
+                // ═══════════════════════════════════════════════════════════════════════════════════════════
                 $sheet->getStyle('A1:S1')->applyFromArray([
                     'font' => ['bold' => true, 'size' => 11],
                     'fill' => [
@@ -724,13 +988,15 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     ]
                 ]);
                 
-                // Замораживаем первую строку
+                // Замораживаем первую строку (остается видимой при прокрутке)
                 $sheet->freezePane('A2');
                 
-                // Применяем автофильтр
+                // Применяем автофильтр (можно фильтровать по любому столбцу)
                 $sheet->setAutoFilter('A1:S1');
                 
-                // Границы для всех ячеек
+                // ═══════════════════════════════════════════════════════════════════════════════════════════
+                // ГРАНИЦЫ И ВЫРАВНИВАНИЕ ДЛЯ ВСЕХ ЯЧЕЕК
+                // ═══════════════════════════════════════════════════════════════════════════════════════════
                 $sheet->getStyle("A1:S{$highestRow}")->applyFromArray([
                     'borders' => [
                         'allBorders' => [
