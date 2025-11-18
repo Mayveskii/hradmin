@@ -196,15 +196,23 @@ class VerifyDailyReportAccuracy extends Command
             // ═══════════════════════════════════════════════════════════════════════════════════════════
             
             // 1. История стадий из Bitrix24
-            $stagesFromB24 = $this->getStageHistoryFromB24($dealId, $dayStart, $dayEnd);
+            $stageHistoryB24 = $this->getStageHistoryFromB24($dealId, $dayStart, $dayEnd);
+            $stagesFromB24 = array_column($stageHistoryB24, 'stage_id');
+            
+            // Фильтруем "дневные" переходы (после 06:00) - как в отчете
+            $dayTimeStagesB24 = array_filter($stageHistoryB24, function($item) {
+                return $item['changed_at']->hour >= 6;
+            });
+            $dayTimeStagesB24 = array_column($dayTimeStagesB24, 'stage_id');
             
             // 2. Задачи из Bitrix24
             $tasksFromB24 = $this->getTasksFromB24($dealId, $dayStart, $dayEnd);
             
             // 3. Определяем что ДОЛЖНО быть
+            // "Просмотрено" = дневные переходы (06:00+) ИЛИ переход из NEW в другую стадию
             $wasMovedFromNewB24 = in_array('C1:NEW', $stagesFromB24) && count($stagesFromB24) > 1;
             $shouldBe = [
-                'viewed' => !empty($stagesFromB24) || $wasMovedFromNewB24,
+                'viewed' => !empty($dayTimeStagesB24) || $wasMovedFromNewB24,
                 'not_reached' => in_array('C1:UC_C6GKX5', $stagesFromB24),
                 'selected' => $this->shouldBeSelected($dealId, $stagesFromB24, $tasksFromB24),
                 'interview_completed' => $this->hasInterviewOnDate($dealId, $this->date),  // ✅ Проверяем поле UF_CRM_1731322785
@@ -264,7 +272,7 @@ class VerifyDailyReportAccuracy extends Command
     }
 
     /**
-     * Получить историю стадий из Bitrix24 за день
+     * Получить историю стадий из Bitrix24 за день (с временными метками)
      */
     private function getStageHistoryFromB24(int $dealId, Carbon $dayStart, Carbon $dayEnd): array
     {
@@ -291,7 +299,10 @@ class VerifyDailyReportAccuracy extends Command
                     if ($changedAt->between($dayStart, $dayEnd)) {
                         $stageId = $item['__stage_id'] ?? $item['STAGE_ID'] ?? $item['STATUS_ID'] ?? null;
                         if ($stageId) {
-                            $stages[] = $stageId;
+                            $stages[] = [
+                                'stage_id' => $stageId,
+                                'changed_at' => $changedAt,
+                            ];
                         }
                     }
                 }
