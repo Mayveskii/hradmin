@@ -6,6 +6,7 @@ use App\Services\Bitrix24Client;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 
 class VerifyDailyReportAccuracy extends Command
 {
