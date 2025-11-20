@@ -185,7 +185,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         // Сортировка: ORDER BY deal_id, changed_at DESC - самая свежая запись первая
         // ═══════════════════════════════════════════════════════════════════════════════════════════════════
         $latestDealsSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, interview_completed, client_interview_completed, interview_result, changed_at')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, interview_completed, client_interview_completed, interview_result, changed_at, deal_created_at')
             ->whereIn('deal_id', $dealIds)
             ->whereDate('changed_at', $this->date)
             ->orderBy('deal_id')
@@ -280,18 +280,34 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             // ОПРЕДЕЛЯЕМ "ПРОСМОТРЕНО"
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
-            // Требование Елены: "если я его переместила хоть куда, значит я его просмотрела"
+            // Требование: "если я его переместила хоть куда, значит я его просмотрела"
             // "Только из стадии Новый отклик. Из нового отклика я его могу единожды переместить 
             // и в этот день он попадет в отчет как просмотренный"
             //
             // Просмотрено ✓ ЕСЛИ:
-            // Сделка была в стадии "Новый отклик" (C1:NEW) В ЭТУ ДАТУ и перешла в другую стадию
+            // 1. Сделка СОЗДАНА СЕГОДНЯ (deal_created_at = дата отчета) И был переход из NEW
+            //    = впервые взяли в работу свежего кандидата
             // 
-            // ВАЖНО: НЕ учитываем просто любую активность по уже работающим кандидатам!
-            // Только ПЕРВИЧНЫЙ переход из NEW = момент когда менеджер впервые взял кандидата в работу
+            // ВАЖНО: НЕ учитываем просто любую активность по СТАРЫМ кандидатам (созданным давно)!
+            // Только свежие кандидаты (created today) + переход из NEW = "Просмотрено"
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             $wasMovedFromNew = in_array('C1:NEW', $stages) && count($stages) > 1;
-            $isReallyViewed = $wasMovedFromNew;
+            
+            // Проверяем создана ли сделка сегодня (если поле заполнено)
+            $createdToday = false;
+            if (!empty($deal->deal_created_at)) {
+                try {
+                    $createdDate = Carbon::parse($deal->deal_created_at)->format('Y-m-d');
+                    $reportDate = Carbon::parse($this->date)->format('Y-m-d');
+                    $createdToday = ($createdDate === $reportDate);
+                } catch (\Exception $e) {
+                    // Если ошибка парсинга - считаем что НЕ сегодня
+                    $createdToday = false;
+                }
+            }
+            
+            // Просмотрено = создана сегодня И был переход из NEW
+            $isReallyViewed = $createdToday && $wasMovedFromNew;
             
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             // ПРОПУСКАЕМ НОВЫЕ ОТКЛИКИ БЕЗ ДВИЖЕНИЯ
@@ -1361,6 +1377,10 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                             'customer_name' => $customerName,
                             'deal_phone' => $dealPhone,
                             'uf_crm_selected' => $deal['UF_CRM_1758696624647'] ?? null,
+                            // ═══════════════════════════════════════════════════════════════════════════
+                            // ДАТА СОЗДАНИЯ СДЕЛКИ - для определения "создана сегодня" в отчете
+                            // ═══════════════════════════════════════════════════════════════════════════
+                            'deal_created_at' => isset($deal['DATE_CREATE']) ? Carbon::parse($deal['DATE_CREATE']) : null,
                             // ═══════════════════════════════════════════════════════════════════════════
                             // ИНТЕРВЬЮ ПРОВЕДЕНО = ДАТА ИНТЕРВЬЮ (UF_CRM_1731322785) СОВПАДАЕТ С ДАТОЙ СИНХРОНИЗАЦИИ
                             // UF_CRM_1731322785 - "Дата и время интервью" (раздел "Информация по ТИ", интервью с HR)
