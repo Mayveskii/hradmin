@@ -176,7 +176,7 @@ class VerifyDailyReportAccuracy extends Command
             // Что показывает отчёт (применяем ТУ ЖЕ логику что в DetailedDailyReportExport)
             $wasMovedFromNew = in_array('C1:NEW', $stagesFromDB) && count($stagesFromDB) > 1;
             $reportShows = [
-                'viewed' => !empty($dayTimeStages) || $wasMovedFromNew, // строки 232-233
+                'viewed' => $wasMovedFromNew, // Просмотрено ТОЛЬКО если переход из NEW в этот день
                 'not_reached' => in_array('C1:UC_C6GKX5', $stagesFromDB), // строка 235
                 'selected' => $this->isSelectedInReport($latestDealRow, $stagesFromDB), // строки 206-208
                 'interview_completed' => (bool)$latestDealRow->interview_completed, // строка 170
@@ -209,10 +209,10 @@ class VerifyDailyReportAccuracy extends Command
             $tasksFromB24 = $this->getTasksFromB24($dealId, $dayStart, $dayEnd);
             
             // 3. Определяем что ДОЛЖНО быть
-            // "Просмотрено" = дневные переходы (06:00+) ИЛИ переход из NEW в другую стадию
+            // "Просмотрено" = переход из NEW в другую стадию (ТОЛЬКО первичный переход!)
             $wasMovedFromNewB24 = in_array('C1:NEW', $stagesFromB24) && count($stagesFromB24) > 1;
             $shouldBe = [
-                'viewed' => !empty($dayTimeStagesB24) || $wasMovedFromNewB24,
+                'viewed' => $wasMovedFromNewB24, // Просмотрено ТОЛЬКО если переход из NEW в этот день
                 'not_reached' => in_array('C1:UC_C6GKX5', $stagesFromB24),
                 'selected' => $this->shouldBeSelected($dealId, $stagesFromB24, $tasksFromB24),
                 'interview_completed' => $this->hasInterviewOnDate($dealId, $this->date),  // ✅ Проверяем поле UF_CRM_1731322785
