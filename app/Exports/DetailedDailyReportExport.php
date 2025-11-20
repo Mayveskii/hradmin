@@ -185,7 +185,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         // Сортировка: ORDER BY deal_id, changed_at DESC - самая свежая запись первая
         // ═══════════════════════════════════════════════════════════════════════════════════════════════════
         $latestDealsSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, interview_completed, client_interview_completed, interview_result, changed_at, deal_created_at')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, assigned_by_id, category_id, uf_crm_selected, interview_completed, client_interview_completed, interview_result, changed_at, deal_created_at, has_manager_activity')
             ->whereIn('deal_id', $dealIds)
             ->whereDate('changed_at', $this->date)
             ->orderBy('deal_id')
@@ -280,17 +280,28 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             // ОПРЕДЕЛЯЕМ "ПРОСМОТРЕНО"
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
-            // Требование: "из Нового отклика. В отчет она должна попасть, как только я ее открыла-просмотрела"
-            // 
+            // Требование: "если я его переместила хоть куда, значит я его просмотрела"
+            // "Только из стадии Новый отклик. Из нового отклика я его могу единожды переместить 
+            // и в этот день он попадет в отчет как просмотренный"
+            //
             // Просмотрено ✓ ЕСЛИ:
-            // Кандидат БЫЛ в стадии "Новый отклик" (C1:NEW) В ЭТУ ДАТУ и был ПЕРЕМЕЩЁН в другую стадию
-            // = менеджер ОТКРЫЛ кандидата из NEW и взял в работу
-            // 
-            // ВАЖНО: НЕ ВАЖНО когда кандидат был создан (может месяц назад)!
-            // Важно что ИМЕННО В ЭТОТ ДЕНЬ он перешёл из стадии NEW
+            // 1. Кандидат БЫЛ в стадии "Новый отклик" (C1:NEW) в этот день
+            //    И
+            // 2. Менеджер ХОТЬ ЧТО-ТО делал по сделке (has_manager_activity = true):
+            //    - Добавил комментарий ИЛИ
+            //    - Создал задачу ИЛИ
+            //    - Зарегистрировал звонок ИЛИ
+            //    - Изменил любое поле ИЛИ
+            //    - Переместил в другую стадию
+            //
+            // ВАЖНО: Даже если менеджер ПРОСТО ОТКРЫЛ карточку и добавил комментарий,
+            //        но НЕ ПЕРЕМЕСТИЛ из NEW - всё равно считается "Просмотрено"!
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
-            $wasMovedFromNew = in_array('C1:NEW', $stages) && count($stages) > 1;
-            $isReallyViewed = $wasMovedFromNew;
+            $wasInNew = in_array('C1:NEW', $stages);
+            $hasActivity = (bool)($deal->has_manager_activity ?? false);
+            
+            // Просмотрено = был в NEW И была активность менеджера
+            $isReallyViewed = $wasInNew && $hasActivity;
             
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
             // ПРОПУСКАЕМ НОВЫЕ ОТКЛИКИ БЕЗ ДВИЖЕНИЯ
@@ -1254,12 +1265,60 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     $customerName = $customerUserId ? $this->resolveUserName((string) $customerUserId) : '';
             
                     // ═══════════════════════════════════════════════════════════════════════════════════════
+                    // ПОДГОТОВКА ВРЕМЕННЫХ ГРАНИЦ ДНЯ
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    $dayStart = Carbon::parse($this->date)->startOfDay();
+                    $dayEnd = Carbon::parse($this->date)->endOfDay();
+                    
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    // ПРОВЕРЯЕМ АКТИВНОСТЬ МЕНЕДЖЕРА ПО СДЕЛКЕ ЗА ДЕНЬ
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    // ЦЕЛЬ: определить "Просмотрено" - менеджер ХОТЬ ЧТО-ТО делал по сделке
+                    // (комментарий, звонок, задача, изменение поля - ЛЮБАЯ активность)
+                    //
+                    // ИСПОЛЬЗУЕМ: crm.activity.list - возвращает активности (звонки, встречи, email, задачи)
+                    // ПРОВЕРЯЕМ: AUTHOR_ID = assigned_by_id (ответственный менеджер)
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
+                    $hasManagerActivity = false;
+                    try {
+                        $activitiesResponse = $client->get('crm.activity.list', [
+                            'filter' => [
+                                'OWNER_TYPE_ID' => 2,  // 2 = Deal (сделка)
+                                'OWNER_ID' => $dealId,
+                            ],
+                            'select' => ['ID', 'AUTHOR_ID', 'CREATED']
+                        ]);
+                        
+                        $activities = $activitiesResponse['result'] ?? [];
+                        
+                        // Проверяем есть ли активность от ответственного менеджера за этот день
+                        foreach ($activities as $activity) {
+                            $authorId = $activity['AUTHOR_ID'] ?? null;
+                            $created = $activity['CREATED'] ?? null;
+                            
+                            if (!$authorId || !$created) {
+                                continue;
+                            }
+                            
+                            // Проверяем: автор = ответственный менеджер И дата создания = сегодня
+                            if ((string)$authorId === (string)$assignedById) {
+                                $createdAt = Carbon::parse($created);
+                                if ($createdAt->between($dayStart, $dayEnd)) {
+                                    $hasManagerActivity = true;
+                                    break;
+                                }
+                            }
+                        }
+                    } catch (\Exception $e) {
+                        // Если ошибка при получении активностей - считаем что активности нет
+                        $hasManagerActivity = false;
+                    }
+                    
+                    // ═══════════════════════════════════════════════════════════════════════════════════════
                     // ПОЛУЧАЕМ ЗАДАЧИ ПО СДЕЛКЕ
                     // ═══════════════════════════════════════════════════════════════════════════════════════
                     // Запрашиваем tasks.task.list для этой сделки за указанную дату
                     // ═══════════════════════════════════════════════════════════════════════════════════════
-                    $dayStart = Carbon::parse($this->date)->startOfDay();
-                    $dayEnd = Carbon::parse($this->date)->endOfDay();
                     
             // ═══════════════════════════════════════════════════════════════════════════════════════
             // ВАЖНО: Bitrix24 API НЕ ПОДДЕРЖИВАЕТ операторы >= < для CLOSED_DATE в фильтре!
@@ -1381,6 +1440,11 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                             // ДАТА СОЗДАНИЯ СДЕЛКИ - для определения "создана сегодня" в отчете
                             // ═══════════════════════════════════════════════════════════════════════════
                             'deal_created_at' => isset($deal['DATE_CREATE']) ? Carbon::parse($deal['DATE_CREATE']) : null,
+                            // ═══════════════════════════════════════════════════════════════════════════
+                            // АКТИВНОСТЬ МЕНЕДЖЕРА - для определения "Просмотрено"
+                            // = менеджер ХОТЬ ЧТО-ТО делал по сделке за день (комментарий, звонок, задача, изменение)
+                            // ═══════════════════════════════════════════════════════════════════════════
+                            'has_manager_activity' => $hasManagerActivity,
                             // ═══════════════════════════════════════════════════════════════════════════
                             // ИНТЕРВЬЮ ПРОВЕДЕНО = ДАТА ИНТЕРВЬЮ (UF_CRM_1731322785) СОВПАДАЕТ С ДАТОЙ СИНХРОНИЗАЦИИ
                             // UF_CRM_1731322785 - "Дата и время интервью" (раздел "Информация по ТИ", интервью с HR)
