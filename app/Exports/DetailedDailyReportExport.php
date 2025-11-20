@@ -1346,7 +1346,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                         // Проверяем есть ли результат добавленный за этот день
                         $hasResultToday = false;
                         foreach ($taskResults as $result) {
-                            $createdDate = $result['createdDate'] ?? $result['CREATED_DATE'] ?? null;
+                            // ВАЖНО: API может вернуть createdAt (camelCase) или CREATED_DATE (UPPER_SNAKE_CASE)
+                            $createdDate = $result['createdAt'] ?? $result['createdDate'] ?? $result['CREATED_DATE'] ?? null;
                             if ($createdDate) {
                                 $createdAt = Carbon::parse($createdDate);
                                 if ($createdAt->between($dayStart, $dayEnd)) {
