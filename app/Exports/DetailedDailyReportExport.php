@@ -1278,16 +1278,32 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                     $dayStart = Carbon::parse($this->date)->startOfDay();
                     $dayEnd = Carbon::parse($this->date)->endOfDay();
                     
+            // ═══════════════════════════════════════════════════════════════════════════════════════
+            // ВАЖНО: Bitrix24 API НЕ ПОДДЕРЖИВАЕТ операторы >= < для CLOSED_DATE в фильтре!
+            // Поэтому получаем ВСЕ задачи сделки, а потом фильтруем по дате в PHP
+            // ═══════════════════════════════════════════════════════════════════════════════════════
             $tasksResponse = $client->get('tasks.task.list', [
                         'filter' => [
                             'UF_CRM_TASK' => 'D_' . $dealId,
-                            '>=CLOSED_DATE' => $dayStart->format('Y-m-d\TH:i:s'),
-                            '<CLOSED_DATE' => $dayEnd->format('Y-m-d\TH:i:s'),
                         ],
                         'select' => ['ID', 'TITLE', 'CLOSED_DATE', 'RESPONSIBLE_ID']
             ]);
 
-            $tasks = $tasksResponse['result']['tasks'] ?? [];
+            $allTasks = $tasksResponse['result']['tasks'] ?? [];
+            
+            // Фильтруем задачи: только завершенные за этот день
+            $tasks = array_filter($allTasks, function($task) use ($dayStart, $dayEnd) {
+                $closedDate = $task['closedDate'] ?? $task['CLOSED_DATE'] ?? null;
+                if (!$closedDate) {
+                    return false; // Задача не завершена - пропускаем
+                }
+                try {
+                    $closedAt = Carbon::parse($closedDate);
+                    return $closedAt->between($dayStart, $dayEnd);
+                } catch (\Exception $e) {
+                    return false;
+                }
+            });
             
                     // ═══════════════════════════════════════════════════════════════════════════════════════
                     // ОПРЕДЕЛЯЕМ "СОБЕСЕДОВАНИЕ С ЗАКАЗЧИКОМ"
