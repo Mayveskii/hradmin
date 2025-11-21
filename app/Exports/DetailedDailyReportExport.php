@@ -1115,23 +1115,24 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         $stageSync = app(StageSyncService::class);
         
         // ═══════════════════════════════════════════════════════════════════════════════════════════════
-        // ПОЛУЧАЕМ СПИСОК СДЕЛОК ИЗМЕНЕННЫХ В ЭТОТ ДЕНЬ
+        // ПОЛУЧАЕМ СПИСОК СДЕЛОК ГДЕ БЫЛИ ПЕРЕХОДЫ ПО СТАДИЯМ В ЭТОТ ДЕНЬ
         // ═══════════════════════════════════════════════════════════════════════════════════════════════
-        $filter = [
-            '>=DATE_MODIFY' => $this->date . 'T00:00:00',
-            '<DATE_MODIFY' => Carbon::parse($this->date)->addDay()->format('Y-m-d') . 'T00:00:00',
-        ];
-        
-        if (!empty($this->responsibleId)) {
-            $filter['ASSIGNED_BY_ID'] = $this->responsibleId;
-        }
+        // ВАЖНО: НЕ используем DATE_MODIFY, т.к. он меняется даже когда КАНДИДАТ позвонил/написал!
+        // Используем crm.stagehistory.list - только РЕАЛЬНЫЕ переходы стадий (= активность МЕНЕДЖЕРА)
+        // ═══════════════════════════════════════════════════════════════════════════════════════════════
+        $dayStart = Carbon::parse($this->date)->startOfDay();
+        $dayEnd = Carbon::parse($this->date)->endOfDay();
         
         $dealIds = [];
         $start = 0;
+        
         do {
-            $response = $client->get('crm.deal.list', [
-                'filter' => $filter,
-                'select' => ['ID'],
+            $response = $client->get('crm.stagehistory.list', [
+                'filter' => [
+                    'ENTITY_TYPE' => 'DEAL',
+                    '>=CREATED_TIME' => $dayStart->format('Y-m-d\TH:i:s'),
+                    '<CREATED_TIME' => $dayEnd->format('Y-m-d\TH:i:s'),
+                ],
                 'start' => $start,
             ]);
             
@@ -1141,11 +1142,26 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             }
             
             foreach ($items as $item) {
-                $dealIds[] = (int) $item['ID'];
+                $ownerId = (int) ($item['OWNER_ID'] ?? 0);
+                if ($ownerId > 0) {
+                    $dealIds[$ownerId] = true; // Используем ключ чтобы избежать дубликатов
+                }
             }
             
             $start += 50;
         } while (count($items) === 50);
+        
+        if (empty($dealIds)) {
+            return;
+        }
+        
+        // Преобразуем в массив ID
+        $dealIds = array_keys($dealIds);
+        
+        // Фильтруем по ответственному если указан
+        if (!empty($this->responsibleId)) {
+            $dealIds = $this->filterDealsByResponsible($client, $dealIds, $this->responsibleId);
+        }
         
         if (empty($dealIds)) {
             return;
@@ -1157,6 +1173,32 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
         foreach ($dealIds as $dealId) {
             $this->syncSingleDeal($client, $stageSync, $dealId);
         }
+    }
+    
+    /**
+     * Фильтрует список сделок по ответственному менеджеру
+     */
+    private function filterDealsByResponsible(Bitrix24Client $client, array $dealIds, int $responsibleId): array
+    {
+        $filtered = [];
+        
+        // Обрабатываем по 50 сделок за раз (лимит Bitrix24 API)
+        foreach (array_chunk($dealIds, 50) as $chunk) {
+            $response = $client->get('crm.deal.list', [
+                'filter' => [
+                    'ID' => $chunk,
+                    'ASSIGNED_BY_ID' => $responsibleId,
+                ],
+                'select' => ['ID'],
+            ]);
+            
+            $items = $response['result'] ?? [];
+            foreach ($items as $item) {
+                $filtered[] = (int) $item['ID'];
+            }
+        }
+        
+        return $filtered;
     }
     
     /**
