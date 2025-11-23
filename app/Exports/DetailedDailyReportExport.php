@@ -399,7 +399,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'selected' => $isSelected ? '✓' : '',                          // Отобрано: переход из NEW в рабочие стадии ИЛИ интервью сегодня
                 'interview_completed' => $interviewCompletedFromField ? '✓' : '', // Интервью проведено: UF_CRM_1731322785 совпадает с датой отчета
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',   // Передано на рассмотрение: был на стадии C1:1
-                'interview_scheduled' => in_array('C1:3', $stages) ? '✓' : '', // Собеседование запланировано: был на стадии C1:3
+                'interview_scheduled' => (in_array('C1:3', $stages) && (count($stages) === 1 || $stages[0] !== 'C1:3')) ? '✓' : '', // Собеседование запланировано: ПЕРЕШЛИ на C1:3 сегодня (не просто ушли с неё)
                 'client_interview' => $clientInterviewResultToday ? '✓' : '',  // Собеседование с заказчиком: завершена задача "собеседование" сегодня
                 'offer_made' => in_array('C1:6', $stages) ? '✓' : '',         // Предложение о работе: был на стадии C1:6
                 'hired' => in_array('C1:WON', $stages) ? '✓' : '',            // Трудоустройство: был на стадии C1:WON

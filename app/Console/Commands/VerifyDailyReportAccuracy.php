@@ -405,7 +405,7 @@ class VerifyDailyReportAccuracy extends Command
 
             return ($interviewDate === $reportDateFormatted);
         } catch (\Exception $e) {
-            return false;
+        return false;
         }
     }
 
