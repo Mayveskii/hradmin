@@ -331,7 +331,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             //
             // ВАЖНО: Проверяем предыдущую стадию, т.к. NEW мог быть ВЧЕРА, а переход СЕГОДНЯ!
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
-            $wasMovedFromNew = ($wasInNewBefore || in_array('C1:NEW', $stages)) && !empty($stages);
+            $wasMovedFromNew = $wasInNewBefore || (in_array('C1:NEW', $stages) && count($stages) > 1);
             $isReallyViewed = $wasMovedFromNew;
             
             // ═══════════════════════════════════════════════════════════════════════════════════════════════
