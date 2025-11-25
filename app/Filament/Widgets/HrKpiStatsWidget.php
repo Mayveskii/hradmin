@@ -148,13 +148,13 @@ class HrKpiStatsWidget extends BaseWidget
                     ->chart($interviewsChartData),
 
                 Stat::make('Конверсия (квартал)', $conversion . '%')
-                    ->description('Просмотрено → Трудоустроено (90 дней)')
+                    ->description("Просмотрено → Трудоустроено (90 дней - {$viewedQuarter} кандидатов)")
                     ->descriptionIcon('heroicon-m-chart-bar')
                     ->color('info')
                     ->chart($conversionChartData),
 
                 Stat::make('Активных кандидатов', $activeCandidates)
-                    ->description('В работе сейчас')
+                    ->description('В работе на данный момент (всего)')
                     ->descriptionIcon('heroicon-m-user-group')
                     ->color('gray')
                     ->chart($activeCandidatesChartData),
