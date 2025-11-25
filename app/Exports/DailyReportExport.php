@@ -21,8 +21,8 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
 
     private array $metrics = [
         'viewed' => 'Просмотрено',
-        'not_reached' => 'Не дозвонились',
         'selected' => 'Отобрано',
+        'not_reached' => 'Не дозвонились',
         'interview_completed' => 'Интервью проведено',
         'passed_to_client' => 'Передано на рассмотрение',
         'interview_scheduled' => 'Собеседование запланировано',
@@ -83,27 +83,36 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
             });
 
             foreach ($byVacancy as $vacancy => $vacancyRows) {
-                $dealCount = $vacancyRows->count();
-                $counts = [];
+                $byCity = $vacancyRows->groupBy(function ($row) {
+                    $city = $row['city'] ?? '';
+                    return $city === '' ? 'Не указан' : $city;
+                });
 
-                foreach (array_keys($this->metrics) as $metricKey) {
-                    $count = $vacancyRows->where($metricKey, '✓')->count();
-                    $counts[$metricKey] = $count;
-                    $metricsTotals[$metricKey] += $count;
+                foreach ($byCity as $city => $cityRows) {
+                    $dealCount = $cityRows->count();
+                    $counts = [];
+
+                    foreach (array_keys($this->metrics) as $metricKey) {
+                        $count = $cityRows->where($metricKey, '✓')->count();
+                        $counts[$metricKey] = $count;
+                        $metricsTotals[$metricKey] += $count;
+                    }
+
+                    $hrDealTotal += $dealCount;
+
+                    $summaryRows->push(array_merge([
+                        'responsible' => $hrName,
+                        'vacancy' => $vacancy,
+                        'city' => $city,
+                        'total' => $dealCount,
+                    ], $counts));
                 }
-
-                $hrDealTotal += $dealCount;
-
-                $summaryRows->push(array_merge([
-                    'responsible' => $hrName,
-                    'vacancy' => $vacancy,
-                    'total' => $dealCount,
-                ], $counts));
             }
 
             $summaryRows->push(array_merge([
                 'responsible' => $hrName,
                 'vacancy' => 'Итого',
+                'city' => '',
                 'total' => $hrDealTotal,
             ], $metricsTotals));
         }
@@ -116,6 +125,7 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
         $headings = [
             'HR',
             'Вакансия',
+            'Город',
             'Количество сделок',
         ];
 
@@ -138,10 +148,11 @@ class DailyReportExport implements FromCollection, WithHeadings, WithStyles, Wit
         $widths = [
             'A' => 28,
             'B' => 40,
-            'C' => 18,
+            'C' => 20,
+            'D' => 18,
         ];
 
-        $column = 'D';
+        $column = 'E';
         foreach ($this->metrics as $label) {
             $widths[$column] = 18;
             $column++;
