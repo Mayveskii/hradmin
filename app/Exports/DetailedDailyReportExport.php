@@ -395,8 +395,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 
                 // Аналитические поля (основные метрики активности менеджера)
                 'viewed' => $isReallyViewed ? '✓' : '',                        // Просмотрено: переход из NEW или дневная активность (06:00+)
-                'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '', // Не дозвонились: был на стадии C1:UC_C6GKX5
                 'selected' => $isSelected ? '✓' : '',                          // Отобрано: переход из NEW в рабочие стадии ИЛИ интервью сегодня
+                'not_reached' => in_array('C1:UC_C6GKX5', $stages) ? '✓' : '', // Не дозвонились: был на стадии C1:UC_C6GKX5
                 'interview_completed' => $interviewCompletedFromField ? '✓' : '', // Интервью проведено: UF_CRM_1731322785 совпадает с датой отчета
                 'passed_to_client' => in_array('C1:1', $stages) ? '✓' : '',   // Передано на рассмотрение: был на стадии C1:1
                 'interview_scheduled' => (in_array('C1:3', $stages) && (count($stages) === 1 || $stages[0] !== 'C1:3')) ? '✓' : '', // Собеседование запланировано: ПЕРЕШЛИ на C1:3 сегодня (не просто ушли с неё)
@@ -929,8 +929,8 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
             'Ответственный',
             'ФИО',
             'Просмотрено',
-            'Не дозвонились',
             'Отобрано',
+            'Не дозвонились',
             'Интервью проведено',
             'Передано на рассмотрение',
             'Собеседование запланировано',
@@ -1368,7 +1368,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                         // Если ошибка при получении активностей - считаем что активности нет
                         $hasManagerActivity = false;
                     }
-                    
+            
                     // ═══════════════════════════════════════════════════════════════════════════════════════
                     // ПОЛУЧАЕМ ЗАДАЧИ ПО СДЕЛКЕ
                     // ═══════════════════════════════════════════════════════════════════════════════════════
