@@ -58,6 +58,9 @@ class DailyReport extends Page
     
     public function exportExcel()
     {
+        // Отключаем ограничение времени выполнения
+        set_time_limit(0);
+        
         if (empty($this->responsibleId)) {
             \Filament\Notifications\Notification::make()
                 ->title('Ошибка')
@@ -81,6 +84,9 @@ class DailyReport extends Page
     
     public function exportDetailedExcel()
     {
+        // Отключаем ограничение времени выполнения
+        set_time_limit(0);
+        
         if (empty($this->responsibleId)) {
             \Filament\Notifications\Notification::make()
                 ->title('Ошибка')

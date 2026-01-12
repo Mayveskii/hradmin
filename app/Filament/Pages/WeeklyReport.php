@@ -54,6 +54,9 @@ class WeeklyReport extends Page
     
     public function exportExcel()
     {
+        // Отключаем ограничение времени выполнения
+        set_time_limit(0);
+        
         $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
         
         // Синхронизация ВСЕГДА перед экспортом для гарантии актуальности данных
@@ -68,6 +71,9 @@ class WeeklyReport extends Page
     
     public function exportDetailedExcel()
     {
+        // Отключаем ограничение времени выполнения
+        set_time_limit(0);
+        
         $weekStart = $this->weekStart ?? now()->startOfWeek()->toDateString();
         
         // Синхронизация ВСЕГДА перед экспортом для гарантии актуальности данных
