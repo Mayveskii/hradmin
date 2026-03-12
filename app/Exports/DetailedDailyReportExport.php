@@ -391,6 +391,7 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 'city' => $deal->city ?? '',                                    // Город работы
                 'customer_name' => $deal->customer_name ?? '',                  // Внутренний заказчик (руководитель подразделения)
                 'responsible' => $deal->assigned_by_name ?? '',                 // Ответственный менеджер (рекрутер)
+                'responsible_id' => $deal->assigned_by_id ?? '',               // ID ответственного (для корректной группировки в сводном отчёте)
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,  // ФИО кандидата
                 
                 // Аналитические поля (основные метрики активности менеджера)
@@ -1291,6 +1292,15 @@ class DetailedDailyReportExport implements FromCollection, WithHeadings, WithSty
                 if ($deal) {
             $assignedById = $deal['ASSIGNED_BY_ID'] ?? null;
                     $assignedByName = $this->resolveUserName((string) $assignedById);
+
+                    // Если API не вернул имя — берём уже сохранённое из БД.
+                    // Защита от затирания корректного канонического имени при сбоях Bitrix24 API.
+                    if ($assignedByName === null && $assignedById) {
+                        $assignedByName = DealStageSnapshot::where('assigned_by_id', $assignedById)
+                            ->whereNotNull('assigned_by_name')
+                            ->orderByDesc('changed_at')
+                            ->value('assigned_by_name');
+                    }
             
             $contactId = $deal['CONTACT_ID'] ?? null;
                     $dealPhone = '';

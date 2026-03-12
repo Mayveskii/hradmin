@@ -64,7 +64,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
         // ПОЛУЧАЕМ ПОСЛЕДНЕЕ СОСТОЯНИЕ КАЖДОЙ СДЕЛКИ ЗА НЕДЕЛЮ
         // ═══════════════════════════════════════════════════════════════════════════════════════════════
         $latestDealsSub = DB::table('deal_stage_snapshots')
-            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, city, vacancy_title, customer_name, uf_crm_selected, interview_completed, client_interview_completed, changed_at')
+            ->selectRaw('DISTINCT ON (deal_id) deal_id, stage_id, deal_title, deal_phone, assigned_by_name, assigned_by_id, city, vacancy_title, customer_name, uf_crm_selected, interview_completed, client_interview_completed, changed_at')
             ->whereIn('deal_id', $dealIds)
             ->whereBetween('changed_at', [$start, $end])
             ->orderBy('deal_id')
@@ -155,6 +155,7 @@ class DetailedWeeklyReportExport implements FromCollection, WithHeadings, WithSt
                 'vacancy_title' => $deal->vacancy_title ?? '',
                 'phone' => $deal->deal_phone ?? '',
                 'responsible' => $deal->assigned_by_name ?? '',
+                'responsible_id' => $deal->assigned_by_id ?? '',
                 'city' => $deal->city ?? '',
                 'customer_name' => $deal->customer_name ?? '',
                 'title' => $isColdSearch ? "Холодный поиск #{$deal->deal_id}" : $deal->deal_title,

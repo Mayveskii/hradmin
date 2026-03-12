@@ -112,12 +112,16 @@ class DailyReport extends Page
     
     public function getUserOptions(): array
     {
+        // Только сотрудники HR-команды (whitelist по ID из Bitrix24)
+        $hrTeamIds = [4826, 5020, 5114, 5219, 5445, 5475, 4764];
+
         return DealStageSnapshot::select('assigned_by_id', 'assigned_by_name')
-            ->whereNotNull('assigned_by_id')
+            ->whereIn('assigned_by_id', $hrTeamIds)
             ->whereNotNull('assigned_by_name')
             ->where('assigned_by_name', '!=', '')
             ->distinct()
             ->pluck('assigned_by_name', 'assigned_by_id')
+            ->sortBy(fn($name) => $name)
             ->toArray();
     }
     

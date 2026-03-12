@@ -57,11 +57,19 @@ class WeeklyReportExport implements FromCollection, WithHeadings, WithStyles, Wi
         $summaryRows = collect();
 
         $groupedByHr = $detailRows->groupBy(function ($row) {
+            $id = (string)($row['responsible_id'] ?? '');
+            if ($id !== '') {
+                return $id;
+            }
             $responsible = $row['responsible'] ?? '';
             return $responsible === '' ? 'Без ответственного' : $responsible;
         });
         
-        foreach ($groupedByHr as $hrName => $rows) {
+        foreach ($groupedByHr as $hrKey => $rows) {
+            $hrName = $rows->filter(fn($row) => !empty($row['responsible']))
+                ->sortByDesc(fn($row) => mb_strlen($row['responsible']))
+                ->first()['responsible'] ?? 'Без ответственного';
+
             if ($hrName !== 'Без ответственного') {
                 $normalized = mb_strtolower($hrName);
                 if (Str::contains($normalized, $this->excludedResponsibles)) {
